@@ -1814,6 +1814,14 @@ export default defineSchema({
     smartManagerCampaignRunId: v.optional(v.id('campaignRuns')),
     isActive: v.boolean(),
     archivedAt: v.optional(v.number()),
+    adaptiveWinback: v.optional(v.object({
+      fingerprint: v.string(),
+      limit: v.number(),
+      unitCostAgorot: v.number(),
+      budgetAgorot: v.number(),
+      issued: v.number(),
+      enabled: v.boolean(),
+    })),
     archivedByUserId: v.optional(v.id('users')),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -1823,6 +1831,7 @@ export default defineSchema({
     .index('by_smartManagerPreparedActionId', ['smartManagerPreparedActionId'])
     .index('by_activationStatus', ['activationStatus'])
     .index('by_automationEnabled', ['automationEnabled'])
+    .index('by_businessId_automationEnabled', ['businessId', 'automationEnabled'])
     .index('by_managementDelivery_nextAttemptAt', [
       'managementDelivery.nextAttemptAt',
     ]),

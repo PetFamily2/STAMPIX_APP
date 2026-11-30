@@ -11,7 +11,10 @@ import type { Id } from '@/convex/_generated/dataModel';
 import { estimateIncentiveBreakEven } from '@/convex/lib/campaignStrategyReview';
 import { useActiveBusiness } from '@/hooks/useActiveBusiness';
 import { BUSINESS_WEB_TOKENS as T } from '@/lib/design/businessWebTokens';
-import { entitlementErrorToHebrewMessage, getEntitlementError } from '@/lib/entitlements/errors';
+import {
+  entitlementErrorToHebrewMessage,
+  getEntitlementError,
+} from '@/lib/entitlements/errors';
 import { rtlBaseText } from '@/lib/rtl';
 
 export function WebCampaignQuickReview({
@@ -24,12 +27,16 @@ export function WebCampaignQuickReview({
   const { activeBusinessId, activeBusiness } = useActiveBusiness();
   const router = useRouter();
   const id = campaignId as Id<'campaigns'>;
-  const scoped = !!activeBusinessId &&
+  const scoped =
+    !!activeBusinessId &&
     (!requestedBusinessId || String(activeBusinessId) === requestedBusinessId);
   const canView = activeBusiness?.capabilities?.access_campaigns === true;
-  const canViewCustomers = activeBusiness?.capabilities?.access_customers === true;
-  const canActivate = activeBusiness?.capabilities?.activate_send_campaigns === true;
-  const draft = useQuery(api.campaigns.getManagementCampaignDraft,
+  const canViewCustomers =
+    activeBusiness?.capabilities?.access_customers === true;
+  const canActivate =
+    activeBusiness?.capabilities?.activate_send_campaigns === true;
+  const draft = useQuery(
+    api.campaigns.getManagementCampaignDraft,
     scoped && canView && activeBusinessId
       ? { businessId: activeBusinessId, campaignId: id, deferStats: true }
       : 'skip'
@@ -42,28 +49,56 @@ export function WebCampaignQuickReview({
   );
   const estimate = useAction(api.campaigns.estimateCampaignAudiencePaged);
   const toggle = useMutation(api.campaigns.setCampaignAutomationEnabled);
-  const [stats, setStats] = useState<{ revision: number; total: number } | null>(null);
+  const [stats, setStats] = useState<{
+    revision: number;
+    total: number;
+  } | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [showEconomics, setShowEconomics] = useState(false);
+  const [offerEnabled, setOfferEnabled] = useState(false);
+  const [offerLimit, setOfferLimit] = useState('');
+  const [offerBudget, setOfferBudget] = useState('');
   const [margin, setMargin] = useState('');
   const [benefitCost, setBenefitCost] = useState('');
   const [redemptionCount, setRedemptionCount] = useState('');
-  const economics = margin.trim() && benefitCost.trim() && redemptionCount.trim()
-    ? estimateIncentiveBreakEven({
-        contributionPerIncrementalVisit: Number(margin),
-        incentiveCostPerRedemption: Number(benefitCost),
-        expectedRedemptions: Number(redemptionCount),
-      })
-    : null;
+  const unitCostAgorot = Math.round(Number(benefitCost) * 100);
+  const budgetAgorot = Math.round(Number(offerBudget) * 100);
+  const limit = Number(offerLimit);
+  const validOffer =
+    Number.isSafeInteger(limit) &&
+    limit >= 1 &&
+    limit <= 10_000 &&
+    Number.isSafeInteger(unitCostAgorot) &&
+    unitCostAgorot > 0 &&
+    Number.isSafeInteger(budgetAgorot) &&
+    budgetAgorot <= 100_000_000 &&
+    limit * unitCostAgorot <= budgetAgorot;
+  const economics =
+    margin.trim() && benefitCost.trim() && redemptionCount.trim()
+      ? estimateIncentiveBreakEven({
+          contributionPerIncrementalVisit: Number(margin),
+          incentiveCostPerRedemption: Number(benefitCost),
+          expectedRedemptions: Number(redemptionCount),
+        })
+      : null;
   const locked = useRef(false);
   const alive = useRef(true);
   const revision = draft?.updatedAt;
-  useBusinessWebUnsavedChanges(busy);
+  useBusinessWebUnsavedChanges(busy || offerEnabled);
+  useEffect(() => {
+    setOfferEnabled(false);
+    setOfferLimit('');
+    setOfferBudget('');
+    setBenefitCost('');
+    setConfirmed(false);
+  }, [activeBusinessId, id]);
   useEffect(() => {
     alive.current = true;
-    return () => { alive.current = false; };
+    return () => {
+      alive.current = false;
+    };
   }, []);
   useEffect(() => {
     if (!scoped || !activeBusinessId || revision === undefined) return;
@@ -77,7 +112,9 @@ export function WebCampaignQuickReview({
       .catch(() => {
         if (current) setError('לא ניתן לחשב את אומדן הקהל כעת.');
       });
-    return () => { current = false; };
+    return () => {
+      current = false;
+    };
   }, [activeBusinessId, estimate, id, revision, scoped]);
   const advanced = () => {
     if (!scoped || !activeBusinessId) return;
@@ -87,25 +124,58 @@ export function WebCampaignQuickReview({
     } as Href);
   };
   if (!scoped || !canView) {
-    return <Text style={styles.body}>יש לבחור את העסק המתאים עם הרשאת צפייה בקמפיינים.</Text>;
+    return (
+      <Text style={styles.body}>
+        יש לבחור את העסק המתאים עם הרשאת צפייה בקמפיינים.
+      </Text>
+    );
   }
   if (!draft) return <Text style={styles.body}>טוענים את הקמפיין…</Text>;
 
   const rules = draft.rules;
   const audience =
-    rules?.audience === 'inactive_days' ? `לקוחות שלא היו פעילים במשך ${rules.daysInactive} ימים` :
-    rules?.audience === 'new_customers' ? `לקוחות שהצטרפו ב־${rules.joinedWithinDays} הימים האחרונים` :
-    rules?.audience === 'birthday_today' ? 'לקוחות החוגגים היום יום הולדת' :
-    rules?.audience === 'anniversary_today' ? 'לקוחות החוגגים היום יום נישואין' :
-    rules?.audience === 'all_active_members' ? 'לקוחות פעילים במועדון' : 'קהל לפי הגדרות הקמפיין';
-  const isRecurringType = ['welcome', 'winback', 'birthday', 'anniversary'].includes(draft.type);
+    rules?.audience === 'inactive_days'
+      ? `לקוחות שלא היו פעילים במשך ${rules.daysInactive} ימים`
+      : rules?.audience === 'new_customers'
+        ? `לקוחות שהצטרפו ב־${rules.joinedWithinDays} הימים האחרונים`
+        : rules?.audience === 'birthday_today'
+          ? 'לקוחות החוגגים היום יום הולדת'
+          : rules?.audience === 'anniversary_today'
+            ? 'לקוחות החוגגים היום יום נישואין'
+            : rules?.audience === 'all_active_members'
+              ? 'לקוחות פעילים במועדון'
+              : 'קהל לפי הגדרות הקמפיין';
+  const isRecurringType = [
+    'welcome',
+    'winback',
+    'birthday',
+    'anniversary',
+  ].includes(draft.type);
   const currentStats = stats?.revision === draft.updatedAt ? stats : null;
-  const allowActivation = draft.quickReviewEditable === true &&
-    canActivate && isRecurringType && !draft.automationEnabled &&
-    draft.scheduleMode !== 'one_time' && !!currentStats;
+  const allowActivation =
+    draft.quickReviewEditable === true &&
+    canActivate &&
+    isRecurringType &&
+    !draft.automationEnabled &&
+    draft.scheduleMode !== 'one_time' &&
+    !!currentStats;
+  const canApproveOffer =
+    allowActivation &&
+    draft.type === 'winback' &&
+    draft.rules?.audience === 'inactive_days' &&
+    !!draft.programId &&
+    activeBusiness?.staffRole === 'owner';
   const activate = async () => {
-    if (!activeBusinessId || !scoped || !allowActivation || !confirmed ||
-        locked.current || !draft) return;
+    if (
+      !activeBusinessId ||
+      !scoped ||
+      !allowActivation ||
+      !confirmed ||
+      locked.current ||
+      !draft ||
+      (offerEnabled && (!canApproveOffer || !validOffer))
+    )
+      return;
     locked.current = true;
     setBusy(true);
     setError('');
@@ -115,14 +185,22 @@ export function WebCampaignQuickReview({
         campaignId: id,
         enabled: true,
         expectedUpdatedAt: draft.updatedAt,
+        ...(offerEnabled
+          ? { approveWinbackBonus: { limit, unitCostAgorot, budgetAgorot } }
+          : {}),
       });
-      if (alive.current) setConfirmed(false);
+      if (alive.current) {
+        setConfirmed(false);
+        setOfferEnabled(false);
+      }
     } catch (cause) {
       if (alive.current) {
         const entitlement = getEntitlementError(cause);
-        setError(entitlement
-          ? entitlementErrorToHebrewMessage(entitlement)
-          : 'לא הצלחנו להפעיל את הקמפיין. בדקו את הנתונים וההרשאה ונסו שוב.');
+        setError(
+          entitlement
+            ? entitlementErrorToHebrewMessage(entitlement)
+            : 'לא הצלחנו להפעיל את הקמפיין. בדקו את הנתונים וההרשאה ונסו שוב.'
+        );
       }
     } finally {
       locked.current = false;
@@ -135,11 +213,17 @@ export function WebCampaignQuickReview({
       <Text style={styles.title}>בדיקה והפעלה</Text>
       <View style={styles.card}>
         <Text style={styles.title}>{draft.messageTitle}</Text>
-        <Text style={styles.body}>{draft.automationEnabled ? 'קמפיין מתמשך פעיל' : 'טרם הופעל במסלול מתמשך'}</Text>
+        <Text style={styles.body}>
+          {draft.automationEnabled
+            ? 'קמפיין מתמשך פעיל'
+            : 'טרם הופעל במסלול מתמשך'}
+        </Text>
         <Text style={styles.label}>למי?</Text>
         <Text style={styles.body}>{audience}</Text>
         <Text style={styles.body}>
-          {currentStats ? `קהל מתאים כעת: ${currentStats.total} (לפני סינון פניות קודמות)` : 'אומדן קהל עדיין אינו זמין'}
+          {currentStats
+            ? `קהל מתאים כעת: ${currentStats.total} (לפני סינון פניות קודמות)`
+            : 'אומדן קהל עדיין אינו זמין'}
         </Text>
         <Text style={styles.label}>מה יישלח?</Text>
         <View style={styles.preview}>
@@ -147,9 +231,14 @@ export function WebCampaignQuickReview({
           <Text style={styles.body}>{draft.messageBody}</Text>
         </View>
         {isRecurringType ? (
-          <Text style={styles.body}>לאחר אישור, המערכת תבדוק התאמה באופן מתמשך. נבדקות הסכמה לקבלת הודעות, פניות קודמות ומכסת המנוי. אפשר להשהות את הקמפיין בהגדרות.</Text>
+          <Text style={styles.body}>
+            לאחר אישור, המערכת תבדוק התאמה באופן מתמשך. נבדקות הסכמה לקבלת
+            הודעות, פניות קודמות ומכסת המנוי. אפשר להשהות את הקמפיין בהגדרות.
+          </Text>
         ) : (
-          <Text style={styles.body}>קמפיין חד־פעמי או מתוזמן. ניתן לבחור מועד שליחה במסך ההגדרות.</Text>
+          <Text style={styles.body}>
+            קמפיין חד־פעמי או מתוזמן. ניתן לבחור מועד שליחה במסך ההגדרות.
+          </Text>
         )}
         {canViewCustomers ? (
           <View style={styles.preview}>
@@ -157,7 +246,8 @@ export function WebCampaignQuickReview({
             {reviewEvidence ? (
               <>
                 <Text style={styles.body}>
-                  {reviewEvidence.returned} מתוך {reviewEvidence.contacted} לקוחות שקיבלו הודעה חזרו בתוך 14 יום.
+                  {reviewEvidence.returned} מתוך {reviewEvidence.contacted}{' '}
+                  לקוחות שקיבלו הודעה חזרו בתוך 14 יום.
                 </Text>
                 <Text style={styles.body}>
                   {reviewEvidence.state === 'review_message_or_offer'
@@ -166,61 +256,208 @@ export function WebCampaignQuickReview({
                       ? 'עדיין אין מספיק תצפיות כדי להמליץ על שינוי.'
                       : 'נרשמו חזרות. המשיכו למדוד לפני שינוי ההצעה.'}
                 </Text>
-                <Text style={styles.body}>תצפית היסטורית בלבד; אינה מוכיחה שהקמפיין גרם לביקורים או שהנוסח הנוכחי היה זה שנשלח.</Text>
+                <Text style={styles.body}>
+                  תצפית היסטורית בלבד; אינה מוכיחה שהקמפיין גרם לביקורים או
+                  שהנוסח הנוכחי היה זה שנשלח.
+                </Text>
                 {reviewEvidence.learning.state === 'review_strategy' ? (
-                  <Text style={styles.label}>במספר פניות נפרדות עם ההגדרה הנוכחית לא נרשמה חזרה. מומלץ לבחון שינוי אסטרטגיה לפני פנייה נוספת.</Text>
+                  <Text style={styles.label}>
+                    במספר פניות נפרדות עם ההגדרה הנוכחית לא נרשמה חזרה. מומלץ
+                    לבחון שינוי אסטרטגיה לפני פנייה נוספת.
+                  </Text>
                 ) : reviewEvidence.learning.state === 'observe' ? (
-                  <Text style={styles.body}>נרשמו {reviewEvidence.learning.returned} חזרות מתוך {reviewEvidence.learning.contacted} לקוחות בקבוצות נפרדות עם אותה הגדרה. המשיכו לעקוב.</Text>
+                  <Text style={styles.body}>
+                    נרשמו {reviewEvidence.learning.returned} חזרות מתוך{' '}
+                    {reviewEvidence.learning.contacted} לקוחות בקבוצות נפרדות עם
+                    אותה הגדרה. המשיכו לעקוב.
+                  </Text>
                 ) : (
-                  <Text style={styles.body}>עדיין אין מספיק קבוצות מדידה נפרדות עם אותה הגדרת קמפיין כדי להמליץ על שינוי אסטרטגיה.</Text>
+                  <Text style={styles.body}>
+                    עדיין אין מספיק קבוצות מדידה נפרדות עם אותה הגדרת קמפיין כדי
+                    להמליץ על שינוי אסטרטגיה.
+                  </Text>
                 )}
               </>
             ) : (
-              <Text style={styles.body}>אין עדיין מדידה מלאה ומאומתת לפנייה קודמת.</Text>
+              <Text style={styles.body}>
+                אין עדיין מדידה מלאה ומאומתת לפנייה קודמת.
+              </Text>
             )}
           </View>
         ) : null}
-        {canActivate && draft.quickReviewEditable && draft.type === 'winback' ? (
+        {canActivate &&
+        draft.quickReviewEditable &&
+        draft.type === 'winback' ? (
           <>
             <PwaButton
-              label={showEconomics ? 'הסתרת בדיקת כדאיות' : 'בדיקת כדאיות הטבה (רשות)'}
+              label={
+                showEconomics
+                  ? 'הסתרת בדיקת כדאיות'
+                  : 'בדיקת כדאיות הטבה (רשות)'
+              }
               variant="quiet"
               onPress={() => setShowEconomics((value) => !value)}
             />
             {showEconomics ? (
               <View style={styles.preview}>
                 <Text style={styles.label}>הערכת עלות לפני החלטה</Text>
-                <PwaTextField label="רווח גולמי מביקור נוסף לפני ההטבה (₪)" value={margin} onChangeText={setMargin} />
-                <PwaTextField label="עלות ההטבה למימוש (₪)" value={benefitCost} onChangeText={setBenefitCost} />
-                <PwaTextField label="מספר מימושים משוער" value={redemptionCount} onChangeText={setRedemptionCount} />
+                <PwaTextField
+                  label="רווח גולמי מביקור נוסף לפני ההטבה (₪)"
+                  value={margin}
+                  onChangeText={setMargin}
+                />
+                <PwaTextField
+                  label="עלות ההטבה למימוש (₪)"
+                  value={benefitCost}
+                  onChangeText={(value) => {
+                    setBenefitCost(value);
+                    setConfirmed(false);
+                  }}
+                />
+                <PwaTextField
+                  label="מספר מימושים משוער"
+                  value={redemptionCount}
+                  onChangeText={setRedemptionCount}
+                />
                 {economics ? (
                   <>
-                    <Text style={styles.label}>עלות משוערת: {economics.totalCost.toLocaleString('he-IL', { maximumFractionDigits: 2 })} ₪</Text>
-                    <Text style={styles.body}>נדרשים לפחות {economics.incrementalVisits} ביקורים נוספים כדי לכסות עלות זו, לפי ההנחות שהזנתם.</Text>
+                    <Text style={styles.label}>
+                      עלות משוערת:{' '}
+                      {economics.totalCost.toLocaleString('he-IL', {
+                        maximumFractionDigits: 2,
+                      })}{' '}
+                      ₪
+                    </Text>
+                    <Text style={styles.body}>
+                      נדרשים לפחות {economics.incrementalVisits} ביקורים נוספים
+                      כדי לכסות עלות זו, לפי ההנחות שהזנתם.
+                    </Text>
                   </>
                 ) : (
-                  <Text style={styles.body}>הזינו שלושה ערכים תקינים כדי לחשב נקודת איזון.</Text>
+                  <Text style={styles.body}>
+                    הזינו שלושה ערכים תקינים כדי לחשב נקודת איזון.
+                  </Text>
                 )}
-                <Text style={styles.body}>החישוב אינו תחזית מכירות או רווח בפועל. הנתונים אינם נשמרים ואינם משנים את הקמפיין או יוצרים הטבה.</Text>
+                <Text style={styles.body}>
+                  החישוב אינו תחזית מכירות או רווח בפועל. הנתונים אינם נשמרים
+                  ואינם משנים את הקמפיין או יוצרים הטבה.
+                </Text>
               </View>
             ) : null}
           </>
         ) : null}
-        {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+        {draft.automationEnabled && draft.winbackBonusEnabled ? (
+          <Text style={styles.body}>
+            מעקב עם חותמת בונוס פעיל ללקוחות שלא חזרו.
+          </Text>
+        ) : null}
+        {allowActivation &&
+        draft.type === 'winback' &&
+        !draft.programId &&
+        activeBusiness?.staffRole === 'owner' ? (
+          <Text style={styles.body}>
+            להפעלת חותמת בונוס, בחרו תחילה כרטיסייה בהגדרות הקמפיין.
+          </Text>
+        ) : null}
+        {canApproveOffer ? (
+          <View style={styles.preview}>
+            <PwaButton
+              label={
+                offerEnabled
+                  ? 'הסרת חותמת הבונוס מהאישור'
+                  : 'הוספת חותמת בונוס למעקב'
+              }
+              variant="secondary"
+              onPress={() => {
+                setConfirmed(false);
+                setOfferEnabled(!offerEnabled);
+              }}
+              disabled={busy}
+            />
+            {offerEnabled ? (
+              <>
+                <Text style={styles.body}>
+                  אחרי 14 ימים ללא ביקור, תישלח הטבה אישית ל־14 ימים. החותמת
+                  תתווסף בסריקה בעסק, אם יש מקום לשתי חותמות בכרטיסייה.
+                </Text>
+                <PwaTextField
+                  label="מספר הטבות מרבי"
+                  value={offerLimit}
+                  onChangeText={(value) => {
+                    setOfferLimit(value);
+                    setConfirmed(false);
+                  }}
+                />
+                <PwaTextField
+                  label="עלות משוערת לחותמת נוספת (₪)"
+                  value={benefitCost}
+                  onChangeText={(value) => {
+                    setBenefitCost(value);
+                    setConfirmed(false);
+                  }}
+                />
+                <PwaTextField
+                  label="תקרת עלות כוללת (₪)"
+                  value={offerBudget}
+                  onChangeText={(value) => {
+                    setOfferBudget(value);
+                    setConfirmed(false);
+                  }}
+                />
+                {validOffer ? (
+                  <Text style={styles.body}>
+                    עלות מרבית לפי ההערכה שלכם:{' '}
+                    {((limit * unitCostAgorot) / 100).toLocaleString('he-IL')} ₪
+                  </Text>
+                ) : null}
+              </>
+            ) : null}
+          </View>
+        ) : null}
+        {error ? (
+          <Text accessibilityRole="alert" style={styles.error}>
+            {error}
+          </Text>
+        ) : null}
         {allowActivation ? (
           <>
-            {confirmed ? <Text style={styles.label}>לאשר שליחה מתמשכת של ההודעה המוצגת לפי הקריטריונים?</Text> : null}
+            {confirmed ? (
+              <Text style={styles.label}>
+                לאשר שליחה מתמשכת של ההודעה המוצגת לפי הקריטריונים?
+              </Text>
+            ) : null}
             <PwaButton
               label={confirmed ? 'אישור והפעלה מתמשכת' : 'הפעלת קמפיין מתמשך'}
               loading={busy}
-              disabled={busy}
-              onPress={() => confirmed ? void activate() : setConfirmed(true)}
+              disabled={
+                busy || (offerEnabled && (!canApproveOffer || !validOffer))
+              }
+              onPress={() => (confirmed ? void activate() : setConfirmed(true))}
             />
-            {confirmed ? <PwaButton variant="quiet" label="ביטול" disabled={busy} onPress={() => setConfirmed(false)} /> : null}
+            {confirmed ? (
+              <PwaButton
+                variant="quiet"
+                label="ביטול"
+                disabled={busy}
+                onPress={() => setConfirmed(false)}
+              />
+            ) : null}
           </>
         ) : null}
-        {draft.quickReviewEditable ? <PwaButton label="עריכת הגדרות" variant="secondary" disabled={busy} onPress={advanced} /> : null}
-        <PwaButton label="חזרה לקמפיינים" variant="quiet" disabled={busy} onPress={() => router.replace('/business/campaigns' as Href)} />
+        {draft.quickReviewEditable ? (
+          <PwaButton
+            label="עריכת הגדרות"
+            variant="secondary"
+            disabled={busy}
+            onPress={advanced}
+          />
+        ) : null}
+        <PwaButton
+          label="חזרה לקמפיינים"
+          variant="quiet"
+          disabled={busy}
+          onPress={() => router.replace('/business/campaigns' as Href)}
+        />
       </View>
     </View>
   );
@@ -228,10 +465,26 @@ export function WebCampaignQuickReview({
 
 const styles = StyleSheet.create({
   page: { width: '100%', maxWidth: 560, alignSelf: 'center', gap: 12 },
-  card: { backgroundColor: T.colors.elevatedSurface, borderWidth: 1, borderColor: T.colors.border, borderRadius: T.radii.lg, padding: 16, gap: 12 },
-  title: { ...rtlBaseText, ...T.typography.sectionTitle, color: T.colors.textPrimary },
+  card: {
+    backgroundColor: T.colors.elevatedSurface,
+    borderWidth: 1,
+    borderColor: T.colors.border,
+    borderRadius: T.radii.lg,
+    padding: 16,
+    gap: 12,
+  },
+  title: {
+    ...rtlBaseText,
+    ...T.typography.sectionTitle,
+    color: T.colors.textPrimary,
+  },
   body: { ...rtlBaseText, ...T.typography.body, color: T.colors.textSecondary },
   label: { ...rtlBaseText, ...T.typography.label, color: T.colors.textPrimary },
-  preview: { backgroundColor: T.colors.primarySubtle, borderRadius: T.radii.md, padding: 12, gap: 6 },
+  preview: {
+    backgroundColor: T.colors.primarySubtle,
+    borderRadius: T.radii.md,
+    padding: 12,
+    gap: 6,
+  },
   error: { ...rtlBaseText, ...T.typography.body, color: T.colors.danger },
 });

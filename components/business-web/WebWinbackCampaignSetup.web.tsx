@@ -139,7 +139,7 @@ export function WebWinbackCampaignSetup({
           inFlight.current = true;
           setBusy(true);
           setError('');
-          void createDraft({ businessId: activeBusinessId, ...draft })
+          void createDraft({ businessId: activeBusinessId, ...draft, reuseMatchingWinback: true })
             .then((result) => {
               if (alive.current) {
                 router.replace({

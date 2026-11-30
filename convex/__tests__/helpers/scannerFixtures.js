@@ -58,6 +58,8 @@ class FakeQuery {
     );
   }
 
+  order() { return this; }
+
   async first() {
     if (
       this.tableName === 'scanTokenEvents' &&
@@ -106,6 +108,8 @@ class FakeDb {
     }
     return this.tables[tableName];
   }
+
+  normalizeId(table, id) { return this.rows(table).some((row) => row._id === id) ? id : null; }
 
   async get(id) {
     for (const tableName of Object.keys(this.tables)) {
