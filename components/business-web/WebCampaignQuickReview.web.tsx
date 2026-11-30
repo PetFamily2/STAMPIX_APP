@@ -167,6 +167,13 @@ export function WebCampaignQuickReview({
                       : 'נרשמו חזרות. המשיכו למדוד לפני שינוי ההצעה.'}
                 </Text>
                 <Text style={styles.body}>תצפית היסטורית בלבד; אינה מוכיחה שהקמפיין גרם לביקורים או שהנוסח הנוכחי היה זה שנשלח.</Text>
+                {reviewEvidence.learning.state === 'review_strategy' ? (
+                  <Text style={styles.label}>במספר פניות נפרדות עם ההגדרה הנוכחית לא נרשמה חזרה. מומלץ לבחון שינוי אסטרטגיה לפני פנייה נוספת.</Text>
+                ) : reviewEvidence.learning.state === 'observe' ? (
+                  <Text style={styles.body}>נרשמו {reviewEvidence.learning.returned} חזרות מתוך {reviewEvidence.learning.contacted} לקוחות בקבוצות נפרדות עם אותה הגדרה. המשיכו לעקוב.</Text>
+                ) : (
+                  <Text style={styles.body}>עדיין אין מספיק קבוצות מדידה נפרדות עם אותה הגדרת קמפיין כדי להמליץ על שינוי אסטרטגיה.</Text>
+                )}
               </>
             ) : (
               <Text style={styles.body}>אין עדיין מדידה מלאה ומאומתת לפנייה קודמת.</Text>

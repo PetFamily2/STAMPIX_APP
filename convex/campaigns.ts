@@ -33,7 +33,7 @@ import {
 } from './lib/campaignObservedReturns';
 import { recordCampaignRun } from './lib/campaignRuns';
 import { classifyCampaignState } from './lib/campaignState';
-import { recommendCampaignReview } from './lib/campaignStrategyReview';
+import { campaignStrategyFingerprint, learnFromComparableCampaignCohorts, recommendCampaignReview } from './lib/campaignStrategyReview';
 import { assertExpectedUpdatedAt } from './lib/editConflicts';
 import { markSmartManagerDirty } from './lib/smartManagerDirty';
 import { loadActiveSmartManagerPolicy } from './lib/smartManagerPolicy';
@@ -777,6 +777,7 @@ async function sendAutomationForCampaign(
       campaignId: campaign._id,
       programId: campaign.programId ?? undefined,
       campaignType: campaign.type,
+      strategyFingerprint: campaignStrategyFingerprint(campaign),
       sentAt: now,
       targetedCount: estimate.total,
       deliveredCount: sentCount,
@@ -839,6 +840,7 @@ async function sendCampaignDeliveryOnce(
       campaignId: campaign._id,
       programId: campaign.programId ?? undefined,
       campaignType: campaign.type,
+      strategyFingerprint: campaignStrategyFingerprint(campaign),
       sentAt: now,
       targetedCount: estimate.total,
       deliveredCount: sentCount,
@@ -1122,6 +1124,9 @@ export const getManagementCampaignReviewEvidence = query({
       .withIndex('by_campaignId', (q) => q.eq('campaignId', campaign._id))
       .order('desc')
       .take(3);
+    const fingerprint = campaignStrategyFingerprint(campaign);
+    const cohorts: Parameters<typeof learnFromComparableCampaignCohorts>[0]['cohorts'] = [];
+    let latest: (NonNullable<ReturnType<typeof recommendCampaignReview>> & { sentAt: number }) | null = null;
     for (const run of runs) {
       if (run.businessId !== args.businessId ||
           run.executionKind === 'smart_manager_v1' ||
@@ -1149,9 +1154,20 @@ export const getManagementCampaignReviewEvidence = query({
       const measurement = measureManagementCampaignReturns({ run, logs, events, now });
       if (!measurement) continue;
       const review = recommendCampaignReview({ run, measurement });
-      if (review) return { ...review, sentAt: run.sentAt };
+      if (!review) continue;
+      if (!latest) latest = { ...review, sentAt: run.sentAt };
+      cohorts.push({
+        fingerprint: run.strategyFingerprint,
+        contacted: review.contacted,
+        returned: review.returned,
+        recipientIds: logs.filter((log) =>
+          log.campaignId === run.campaignId &&
+          log.createdAt === run.sentAt &&
+          log.channel === 'in_app' && log.status === 'sent'
+        ).map((log) => String(log.toUserId)),
+      });
     }
-    return null;
+    return latest ? { ...latest, learning: learnFromComparableCampaignCohorts({ fingerprint, cohorts }) } : null;
   },
 });
 
@@ -1794,6 +1810,7 @@ async function queueDeliveryJob(
     mode,
     referenceNow: now,
     revision: campaign.updatedAt,
+    strategyFingerprint: campaignStrategyFingerprint(campaign),
     cursor: null,
     page: 0,
     targeted: 0,
@@ -2070,6 +2087,7 @@ async function recordDeliveryProgress(
       campaignId: campaign._id,
       programId: campaign.programId,
       campaignType: campaign.type,
+      strategyFingerprint: job.strategyFingerprint,
       sentAt: job.referenceNow,
       targetedCount: job.targeted,
       deliveredCount: job.sent,

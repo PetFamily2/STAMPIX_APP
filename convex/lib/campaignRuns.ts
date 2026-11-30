@@ -13,6 +13,7 @@ export type CampaignRunInput = {
   targetedCount: number;
   deliveredCount: number;
   lastDeliveryAt?: number;
+  strategyFingerprint?: string;
 };
 
 export async function recordCampaignRun(ctx: any, input: CampaignRunInput) {
@@ -29,6 +30,7 @@ export async function recordCampaignRun(ctx: any, input: CampaignRunInput) {
     campaignId: input.campaignId,
     programId: input.programId,
     campaignType: input.campaignType,
+    strategyFingerprint: input.strategyFingerprint,
     sentAt: input.sentAt,
     targetedCount: Math.max(0, Math.floor(input.targetedCount)),
     deliveredCount: Math.max(0, Math.floor(input.deliveredCount)),

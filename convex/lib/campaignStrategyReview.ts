@@ -1,4 +1,5 @@
 import type { Doc } from '../_generated/dataModel';
+import { hashSmartManagerValue } from './smartManagerPolicy';
 
 export const CAMPAIGN_REVIEW_MIN_COHORT = 20;
 
@@ -47,4 +48,56 @@ export function estimateIncentiveBreakEven(input: {
   const incrementalVisits = Math.ceil(totalCost / contributionPerIncrementalVisit);
   if (!Number.isFinite(totalCost) || !Number.isSafeInteger(incrementalVisits)) return null;
   return { totalCost, incrementalVisits };
+}
+
+
+// Freeze the actual strategy, not updatedAt (which also changes on delivery).
+export function campaignStrategyFingerprint(campaign: Pick<Doc<'campaigns'>,
+  'type' | 'programId' | 'rules' | 'messageTitle' | 'messageBody' | 'channels'>) {
+  return hashSmartManagerValue({
+    version: 'campaign-strategy-v1',
+    type: campaign.type,
+    programId: campaign.programId ?? null,
+    rules: campaign.rules ?? null,
+    messageTitle: campaign.messageTitle ?? '',
+    messageBody: campaign.messageBody ?? '',
+    channels: campaign.channels ?? [],
+  });
+}
+
+export function learnFromComparableCampaignCohorts(input: {
+  fingerprint: string;
+  cohorts: Array<{
+    fingerprint?: string;
+    contacted: number;
+    returned: number;
+    recipientIds: string[];
+  }>;
+}) {
+  const seen = new Set<string>();
+  let contacted = 0;
+  let returned = 0;
+  let cohortCount = 0;
+  for (const cohort of input.cohorts) {
+    if (cohort.fingerprint !== input.fingerprint ||
+        !Number.isInteger(cohort.contacted) || cohort.contacted < 1 ||
+        !Number.isInteger(cohort.returned) || cohort.returned < 0 ||
+        cohort.returned > cohort.contacted ||
+        new Set(cohort.recipientIds).size !== cohort.contacted ||
+        cohort.recipientIds.some((id) => seen.has(id))) continue;
+    for (const id of cohort.recipientIds) seen.add(id);
+    contacted += cohort.contacted;
+    returned += cohort.returned;
+    cohortCount++;
+  }
+  return {
+    cohortCount,
+    contacted,
+    returned,
+    state: cohortCount < 2 || contacted < CAMPAIGN_REVIEW_MIN_COHORT
+      ? ('insufficient_evidence' as const)
+      : returned === 0
+        ? ('review_strategy' as const)
+        : ('observe' as const),
+  };
 }

@@ -537,3 +537,13 @@ describe('deterministic business recommendation catalog', () => {
     expect(JSON.stringify(firstResult)).not.toContain('0500000000');
   });
 });
+
+
+test('chooses the larger verified customer opportunity instead of fixed retention priority', () => {
+  const input = baseInput();
+  input.facts.customerLifecycleSegments.inactive = known({ count: 2, evidenceFingerprint: 'inactive_2' });
+  input.facts.customerLifecycleSegments.nearReward = known({ count: 15, evidenceFingerprint: 'near_15' });
+  const result = buildBusinessRecommendationCatalog(input);
+  expect(result.primary?.stableId).toBe('growth.near_reward');
+  expect(result.primary?.count).toBe(15);
+});

@@ -90,3 +90,7 @@ Compact campaign review now reads freshly verified, same-business mature histori
 ## Seventh implementation slice
 
 The optional break-even planner is now connected to compact winback review using owner-entered contribution per incremental visit, incentive cost and assumed redemptions. Hidden by default. No persistence, automatic approval, inferred revenue or offer grant. This is a planning calculation, not an economic optimization engine. CI and rendered acceptance pending.
+
+## Eighth implementation slice
+
+Decision catalog compares verified reach of inactivity and near-reward opportunities at the same priority, retaining blocker/setup precedence and putting generic first-campaign creation behind observed opportunities. This is reach ranking, not measured profitability. Management runs now optionally freeze a strategy hash at send/queue time; compact review aggregates only same-strategy, disjoint verified mature cohorts among the three latest runs. Unknown legacy strategy and overlapping cohorts cannot authorize a strategy change. UI recommends review, not automatic modification. Additive schema fields; no backfill claim. Full campaign inventory ranking, adaptive action scheduling, and enforceable benefit grant remain open.

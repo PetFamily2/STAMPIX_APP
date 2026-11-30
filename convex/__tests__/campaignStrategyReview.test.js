@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { recommendCampaignReview, estimateIncentiveBreakEven } from '../lib/campaignStrategyReview';
+import { recommendCampaignReview, estimateIncentiveBreakEven, learnFromComparableCampaignCohorts, campaignStrategyFingerprint } from '../lib/campaignStrategyReview';
 
 describe('campaign strategy review', () => {
   const review = (deliveredCount, returnedCustomers14d) =>
@@ -28,4 +28,22 @@ describe('campaign strategy review', () => {
       expectedRedemptions: 10,
     })).toBeNull();
   });
+});
+
+
+test('learning compares only the same frozen strategy and disjoint customer cohorts', () => {
+  const campaign = { type: 'winback', rules: { audience: 'inactive_days', daysInactive: 30 }, messageBody: 'return', channels: ['in_app'] };
+  const fingerprint = campaignStrategyFingerprint(campaign);
+  const changed = campaignStrategyFingerprint({ ...campaign, messageBody: 'different' });
+  expect(changed).not.toBe(fingerprint);
+  const cohort = (prefix, key = fingerprint) => ({
+    fingerprint: key, contacted: 10, returned: 0,
+    recipientIds: Array.from({ length: 10 }, (_, i) => prefix + i),
+  });
+  expect(learnFromComparableCampaignCohorts({ fingerprint, cohorts: [
+    cohort('a'), cohort('a'), cohort('b', changed),
+  ] })).toMatchObject({ cohortCount: 1, state: 'insufficient_evidence' });
+  expect(learnFromComparableCampaignCohorts({ fingerprint, cohorts: [
+    cohort('a'), cohort('b'),
+  ] })).toMatchObject({ cohortCount: 2, contacted: 20, state: 'review_strategy' });
 });

@@ -379,8 +379,17 @@ function evidence(
 }
 
 function compareCandidates(left: Candidate, right: Candidate) {
+  const isCustomerOpportunity = (candidate: Candidate) =>
+    candidate.stableId === 'retention.reengage_inactive' ||
+    candidate.stableId === 'growth.near_reward';
+  if (isCustomerOpportunity(left) && isCustomerOpportunity(right)) {
+    const reach = safeCount(right.count ?? 0) - safeCount(left.count ?? 0);
+    if (reach !== 0) return reach;
+  }
   return (
     left.priority - right.priority ||
+    (left.stableId === 'campaign.create_first' ? 1 : 0) -
+      (right.stableId === 'campaign.create_first' ? 1 : 0) ||
     CATEGORY_SEVERITY[left.category] - CATEGORY_SEVERITY[right.category] ||
     right.evidenceObservedAt - left.evidenceObservedAt ||
     left.stableId.localeCompare(right.stableId)
@@ -673,7 +682,7 @@ export function buildBusinessRecommendationCatalog(
         category: 'growth',
         priority: 2,
         title: 'צרו מבצע ראשון',
-        reason: 'עדיין לא נוצרו מבצעים לעסק.',
+        reason: 'עדיין לא נוצרו מבצעים לעסק. בדקו מטרה וקהל לפני הפעלה.',
         ctaLabel: 'ליצירת מבצע',
         action: { type: 'open_campaigns' },
         tone: 'growth',
@@ -733,7 +742,7 @@ export function buildBusinessRecommendationCatalog(
       addCandidate(candidates, {
         stableId: 'growth.near_reward',
         category: 'growth',
-        priority: 3,
+        priority: 2,
         title: 'לקוחות קרובים להטבה',
         reason:
           count === 1
