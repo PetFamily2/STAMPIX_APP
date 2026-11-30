@@ -75,7 +75,7 @@ export function WebWinbackCampaignSetup({
       </p>
       <p>
         הקמפיין מיועד לקבוצת לקוחות מתאימה בעסק, לא רק ללקוח שממנו הגעתם. לפני
-        הפעלה בדקו את אומדן הקהל בעורך.
+        הפעלה בדקו את אומדן הקהל במסך האישור.
       </p>
       {existing.length > 0 ? (
         <aside>
@@ -97,6 +97,7 @@ export function WebWinbackCampaignSetup({
                     params: {
                       campaignId: campaign.campaignId,
                       businessId: String(activeBusinessId),
+                      review: '1',
                     },
                   } as Href)
                 }
@@ -146,6 +147,7 @@ export function WebWinbackCampaignSetup({
                   params: {
                     campaignId: String(result.campaignId),
                     businessId: String(activeBusinessId),
+                    review: '1',
                   },
                 } as Href);
               }
@@ -223,8 +225,8 @@ export function WebWinbackCampaignSetup({
           במערכת.
         </p>
         <p>
-          כאן תיווצר טיוטה בלבד. בעורך הבא בודקים את ההודעה והקהל ומפעילים בנפרד
-          את האוטומציה. לאחר הפעלה המערכת תבדוק חוסר פעילות לפי ההגדרה.
+          כאן תיווצר טיוטה בלבד. במסך הבא בודקים את ההודעה והקהל ומאשרים בנפרד
+          את ההפעלה המתמשכת. לאחר הפעלה המערכת תבדוק חוסר פעילות לפי ההגדרה.
         </p>
         {error ? <p role="alert">{error}</p> : null}
         {campaigns === undefined ? (

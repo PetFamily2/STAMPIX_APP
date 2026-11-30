@@ -36,7 +36,7 @@ export function webHrefFromStoredRecommendationResult(result: {
       return result.campaignId
         ? ({
             pathname: '/business/campaign/[campaignId]',
-            params: { campaignId: result.campaignId },
+            params: { campaignId: result.campaignId, review: '1' },
           } as Href)
         : null;
     case 'view_customers': {

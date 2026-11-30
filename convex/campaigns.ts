@@ -268,7 +268,7 @@ function buildDefaultDraftByType(type: ManagementCampaignType) {
         title: 'מבצע יום הולדת',
         messageTitle: 'מזל טוב! מחכה לכם הטבה 🎉',
         messageBody:
-          'יום הולדת שמח! קפצו אלינו החודש וקבלו הטבת יום הולדת מיוחדת.',
+          'יום הולדת שמח! מאחלים לכם יום נפלא ונשמח לראותכם בביקור הבא.',
         rules: { audience: 'birthday_today' } as CampaignRules,
       };
     case 'anniversary':
@@ -276,14 +276,14 @@ function buildDefaultDraftByType(type: ManagementCampaignType) {
         title: 'מבצע יום נישואין',
         messageTitle: 'יום נישואין שמח 💍',
         messageBody:
-          'לכבוד יום הנישואין מחכה לכם אצלנו הטבה זוגית מיוחדת. נשמח לראותכם!',
+          'מזל טוב ליום הנישואין! מאחלים לכם יום נפלא ונשמח לראותכם.',
         rules: { audience: 'anniversary_today' } as CampaignRules,
       };
     case 'winback':
       return {
         title: 'מתגעגעים אליכם',
         messageTitle: 'לא ראינו אתכם לאחרונה',
-        messageBody: 'כבר זמן מה שלא ביקרתם. מחכה לכם הטבה מיוחדת לחזרה מהירה.',
+        messageBody: 'כבר זמן מה שלא ביקרתם. נשמח לראותכם שוב בביקור הבא.',
         rules: { audience: 'inactive_days', daysInactive: 30 } as CampaignRules,
       };
     case 'promo':
@@ -1139,6 +1139,7 @@ export const getManagementCampaignDraft = query({
       campaignId: campaign._id,
       businessId: campaign.businessId,
       type: campaign.type,
+      quickReviewEditable: campaign.source !== 'smart_manager' && campaign.isActive === true,
       status: normalizeEditableManagementStatus(campaign.status),
       scheduleMode,
       scheduledForAt:
