@@ -122,7 +122,7 @@ export function BusinessWebCustomers({
         <View style={styles.summaryRow}>
           {segments.map(({ state, label }) => {
             const selected = stateFilter === undefined
-              ? (routeFilter === 'at_risk' ? state === 'NEEDS_WINBACK' : state === null && routeFilter === null)
+              ? (routeFilter === 'near_reward' ? state === 'CLOSE_TO_REWARD' : routeFilter === 'new_customers' ? state === 'NEW' : state === null && routeFilter === null)
               : stateFilter === state;
             const count = state === null ? customers.length : customers.filter((customer) => customer.customerState === state).length;
             return (
@@ -300,13 +300,6 @@ const styles = StyleSheet.create({
   summaryLabel: {
     ...TOKENS.typography.metadata,
     color: TOKENS.colors.textMuted,
-    ...rtlBaseText,
-  },
-  summaryValue: {
-    fontSize: 21,
-    lineHeight: 27,
-    fontWeight: '600',
-    color: TOKENS.colors.textPrimary,
     ...rtlBaseText,
   },
   panel: { gap: 10 },

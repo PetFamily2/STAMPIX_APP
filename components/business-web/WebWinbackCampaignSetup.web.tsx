@@ -57,6 +57,12 @@ export function WebWinbackCampaignSetup({
     );
   }
 
+  let preview: ReturnType<typeof buildWebWinbackDraft> | null = null;
+  try {
+    preview = buildWebWinbackDraft({ days, mode, offer });
+  } catch {
+    // Invalid edited settings must be corrected before continuing.
+  }
   return (
     <section dir="rtl" className="sx-winback">
       <style>{`
@@ -69,6 +75,8 @@ export function WebWinbackCampaignSetup({
         .sx-winback button{font:600 14px Heebo,Arial,sans-serif;min-height:48px;padding:10px 16px;border-radius:${TOKENS.radii.md}px;border:1px solid ${TOKENS.colors.primary};background:${TOKENS.colors.elevatedSurface};color:${TOKENS.colors.primary};cursor:pointer}
         .sx-winback button[type=submit]{background:${TOKENS.colors.primary};color:${TOKENS.colors.elevatedSurface}}
         .sx-winback button:disabled{opacity:.5;cursor:default}.sx-winback .choices{display:flex;flex-wrap:wrap;gap:8px}.sx-winback button[aria-pressed=true]{background:${TOKENS.colors.primarySubtle};border-width:2px}
+        .sx-winback .message-preview{background:${TOKENS.colors.primarySubtle};border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:4px}
+        .sx-winback button.secondary-link{border:0;min-height:36px;padding:4px 8px}
         .sx-winback [role=alert]{color:${TOKENS.colors.danger}}
       `}</style>
       <h1>החזרת לקוחות</h1>
@@ -132,12 +140,9 @@ export function WebWinbackCampaignSetup({
       >
         <h2>הזמנה לחזור</h2>
         <p>לקוחות שלא ביקרו במשך {days || '—'} ימים. רק לקוחות עם הסכמה לדיוור.</p>
-        <p>{mode === 'offer' ? (offer.trim() || 'הצעה אישית ללקוחות') : 'מתגעגעים אליכם! נשמח לראות אתכם שוב.'}</p>
-        <button type="button" disabled={busy} onClick={() => setShowSettings(!showSettings)}>{showSettings ? 'סגירת הגדרות' : 'שינוי הגדרות'}</button>
+        {preview ? <div className="message-preview"><strong>{preview.messageTitle}</strong><p>{preview.messageBody}</p></div> : <p>יש להשלים את ההגדרות.</p>}
+        <button className="secondary-link" type="button" disabled={busy || !canCreate} onClick={() => setShowSettings(!showSettings)}>{showSettings ? 'סגירת הגדרות' : 'שינוי הגדרות'}</button>
         {showSettings ? <>
-        {!canCreate ? (
-          <p role="alert">רק בעלים או מנהל עם הרשאה יכולים ליצור קמפיין.</p>
-        ) : null}
         <label>
           אחרי כמה ימים ללא פעילות?
           <input
@@ -197,7 +202,7 @@ export function WebWinbackCampaignSetup({
         ) : null}
         <button
           type="submit"
-          disabled={busy || !canCreate || campaigns === undefined}
+          disabled={busy || !canCreate || campaigns === undefined || !preview}
         >
           {busy ? 'מכינים…' : 'המשך לאישור'}
         </button>

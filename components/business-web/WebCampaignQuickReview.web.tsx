@@ -98,6 +98,8 @@ export function WebCampaignQuickReview({
   useBusinessWebUnsavedChanges(busy || offerEnabled);
   useEffect(() => {
     setOfferEnabled(false);
+    setShowEconomics(false);
+    setShowResults(false);
     setOfferLimit('');
     setOfferBudget('');
     setConfirmStrategy(false);
@@ -308,7 +310,7 @@ export function WebCampaignQuickReview({
         ) : null}
         {canActivate &&
         draft.quickReviewEditable &&
-        draft.type === 'winback' ? (
+        draft.type === 'winback' && offerEnabled ? (
           <>
             <PwaButton
               label={
@@ -389,6 +391,7 @@ export function WebCampaignQuickReview({
               onPress={() => {
                 setConfirmed(false);
                 setOfferEnabled(!offerEnabled);
+                if (offerEnabled) setShowEconomics(false);
               }}
               disabled={busy}
             />

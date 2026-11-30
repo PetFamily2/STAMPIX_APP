@@ -4,6 +4,7 @@ import { Modal, ScrollView, StyleSheet, View } from 'react-native';
 import { BusinessWebProductOffers } from './BusinessWebProductOffers';
 import { BusinessWebDialog } from '@/components/business-web/BusinessWebDialog';
 import { LoyaltyCardClassic } from '@/components/loyalty/LoyaltyCardClassic';
+import { PwaButton } from '@/components/pwa-ui/PwaButton';
 import { AppText as Text } from '@/components/ui/AppText';
 import { normalizeStampShape } from '@/constants/stampOptions';
 import { api } from '@/convex/_generated/api';
@@ -200,12 +201,6 @@ const styles = StyleSheet.create({
     ...rtlBaseText,
     ...TOKENS.typography.secondaryBody,
     color: TOKENS.colors.textMuted,
-  },
-  guidance: {
-    gap: TOKENS.space.sm,
-    padding: TOKENS.space.sm,
-    borderRadius: TOKENS.radii.md,
-    backgroundColor: TOKENS.colors.primarySubtle,
   },
   program: { gap: TOKENS.space.sm },
   event: {
