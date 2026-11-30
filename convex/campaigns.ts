@@ -27,8 +27,13 @@ import {
   requireActorHasBusinessCapability,
 } from './guards';
 import { hasConflictingCampaignContact } from './lib/campaignContactPolicy';
+import {
+  MANAGEMENT_OUTCOME_COHORT_LIMIT,
+  measureManagementCampaignReturns,
+} from './lib/campaignObservedReturns';
 import { recordCampaignRun } from './lib/campaignRuns';
 import { classifyCampaignState } from './lib/campaignState';
+import { recommendCampaignReview } from './lib/campaignStrategyReview';
 import { assertExpectedUpdatedAt } from './lib/editConflicts';
 import { markSmartManagerDirty } from './lib/smartManagerDirty';
 import { loadActiveSmartManagerPolicy } from './lib/smartManagerPolicy';
@@ -1097,6 +1102,56 @@ export const listManagementCampaignsByBusiness = query({
     return result
       .filter((item): item is NonNullable<typeof item> => item !== null)
       .sort((a, b) => b.updatedAt - a.updatedAt);
+  },
+});
+
+// Scoped, fresh evidence rather than unversioned historical summary fields.
+export const getManagementCampaignReviewEvidence = query({
+  args: {
+    businessId: v.id('businesses'),
+    campaignId: v.id('campaigns'),
+  },
+  handler: async (ctx, args) => {
+    await requireActorHasBusinessCapability(ctx, args.businessId, 'access_campaigns');
+    await requireActorHasBusinessCapability(ctx, args.businessId, 'access_customers');
+    const campaign = await getCampaignAnyStateOrThrow(ctx, args.businessId, args.campaignId);
+    if (!isManagementType(campaign.type) || campaign.source === 'smart_manager') return null;
+    const now = Date.now();
+    const runs = await ctx.db
+      .query('campaignRuns')
+      .withIndex('by_campaignId', (q) => q.eq('campaignId', campaign._id))
+      .order('desc')
+      .take(3);
+    for (const run of runs) {
+      if (run.businessId !== args.businessId ||
+          run.executionKind === 'smart_manager_v1' ||
+          typeof run.sentAt !== 'number' ||
+          run.sentAt + 14 * DAY_MS > now ||
+          run.deliveredCount > MANAGEMENT_OUTCOME_COHORT_LIMIT) continue;
+      const logs = await ctx.db
+        .query('messageLog')
+        .withIndex('by_businessId_createdAt', (q) =>
+          q.eq('businessId', args.businessId).eq('createdAt', run.sentAt!))
+        .take(MANAGEMENT_OUTCOME_COHORT_LIMIT + 1);
+      if (logs.length > MANAGEMENT_OUTCOME_COHORT_LIMIT) continue;
+      const latestContactAt = Math.max(run.sentAt, ...logs.map(
+        (log) => Math.max(log.createdAt, log._creationTime)
+      ));
+      if (latestContactAt + 14 * DAY_MS > now) continue;
+      const events = await ctx.db
+        .query('events')
+        .withIndex('by_businessId_createdAt', (q) =>
+          q.eq('businessId', args.businessId)
+            .gte('createdAt', run.sentAt!)
+            .lte('createdAt', latestContactAt + 14 * DAY_MS))
+        .take(501);
+      if (events.length > 500) continue;
+      const measurement = measureManagementCampaignReturns({ run, logs, events, now });
+      if (!measurement) continue;
+      const review = recommendCampaignReview({ run, measurement });
+      if (review) return { ...review, sentAt: run.sentAt };
+    }
+    return null;
   },
 });
 

@@ -25,10 +25,17 @@ export function WebCampaignQuickReview({
   const scoped = !!activeBusinessId &&
     (!requestedBusinessId || String(activeBusinessId) === requestedBusinessId);
   const canView = activeBusiness?.capabilities?.access_campaigns === true;
+  const canViewCustomers = activeBusiness?.capabilities?.access_customers === true;
   const canActivate = activeBusiness?.capabilities?.activate_send_campaigns === true;
   const draft = useQuery(api.campaigns.getManagementCampaignDraft,
     scoped && canView && activeBusinessId
       ? { businessId: activeBusinessId, campaignId: id, deferStats: true }
+      : 'skip'
+  );
+  const reviewEvidence = useQuery(
+    api.campaigns.getManagementCampaignReviewEvidence,
+    scoped && canView && canViewCustomers && activeBusinessId
+      ? { businessId: activeBusinessId, campaignId: id }
       : 'skip'
   );
   const estimate = useAction(api.campaigns.estimateCampaignAudiencePaged);
@@ -131,6 +138,28 @@ export function WebCampaignQuickReview({
         ) : (
           <Text style={styles.body}>קמפיין חד־פעמי או מתוזמן. ניתן לבחור מועד שליחה במסך ההגדרות.</Text>
         )}
+        {canViewCustomers ? (
+          <View style={styles.preview}>
+            <Text style={styles.label}>תוצאות ומסקנה מהפנייה הקודמת</Text>
+            {reviewEvidence ? (
+              <>
+                <Text style={styles.body}>
+                  {reviewEvidence.returned} מתוך {reviewEvidence.contacted} לקוחות שקיבלו הודעה חזרו בתוך 14 יום.
+                </Text>
+                <Text style={styles.body}>
+                  {reviewEvidence.state === 'review_message_or_offer'
+                    ? 'לא נרשמו חזרות במדגם זה. כדאי לבדוק את נוסח ההודעה ולשקול הצעה אמיתית שהעסק יכול לכבד, לפני אישור פעולה נוספת.'
+                    : reviewEvidence.state === 'insufficient_evidence'
+                      ? 'עדיין אין מספיק תצפיות כדי להמליץ על שינוי.'
+                      : 'נרשמו חזרות. המשיכו למדוד לפני שינוי ההצעה.'}
+                </Text>
+                <Text style={styles.body}>תצפית היסטורית בלבד; אינה מוכיחה שהקמפיין גרם לביקורים או שהנוסח הנוכחי היה זה שנשלח.</Text>
+              </>
+            ) : (
+              <Text style={styles.body}>אין עדיין מדידה מלאה ומאומתת לפנייה קודמת.</Text>
+            )}
+          </View>
+        ) : null}
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
         {allowActivation ? (
           <>

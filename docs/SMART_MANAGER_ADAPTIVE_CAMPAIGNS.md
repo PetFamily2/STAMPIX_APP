@@ -82,3 +82,7 @@ Corrected the legacy AI result source: previous code counted all business stamp 
 ## Fifth implementation slice
 
 Stored recommendation drafts and winback setup now open a compact RTL campaign review, with the actual message, audience rule, paged audience estimate, explicit recurring approval and optional advanced editor. The existing scoped automation mutation enforces permission, quotas and expected revision; one-time/scheduled sends remain in the existing editor. Smart Manager immutable campaigns cannot be activated through this review. New default birthday/anniversary/winback texts no longer promise an unsupported benefit. This is not full adaptive recommendation ranking, continuous policy binding, grant/redemption or learning/economic functionality.
+
+## Sixth implementation slice
+
+Compact campaign review now reads freshly verified, same-business mature historical contact cohorts, requiring both campaign and customer permissions. It displays observed returns, insufficient data, or a recommendation to review message/real offer when a cohort of at least 20 has zero returns. No automatic escalation or causal claim. Bounded reads (latest three runs, up to 200 contacts and 500 events); larger cohorts remain unavailable. Added a pure owner-assumption break-even calculator and regression tests, not a wired or persisted financial input. Full adaptive strategy, automatic selection of best campaign, enforceable incentive ledger and scalable learning remain unverified/incomplete.
