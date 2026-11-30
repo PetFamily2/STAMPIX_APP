@@ -120,7 +120,11 @@ class FakeQuery {
   }
 
   async first() {
-    return this.docs()[0] ?? null;
+    const rows = this.docs();
+    if (this.direction === 'desc' && this.indexName?.endsWith('_createdAt')) {
+      rows.sort((a, b) => b.createdAt - a.createdAt);
+    }
+    return rows[0] ?? null;
   }
 
   order(direction) {
@@ -1258,4 +1262,58 @@ test('wallet and full inbox handle a history over the old array budget without d
   expect(legacy.map((row) => row.createdAt)).toEqual(
     Array.from({ length: 500 }, (_, i) => 499 - i)
   );
+});
+
+
+test('recurring winback reopens only after a real return and a new inactivity episode', async () => {
+  const day = 24 * 60 * 60 * 1000;
+  const now = Date.UTC(2026, 10, 20, 7);
+  const tables = baseTables({ campaignChannels: ['in_app'] });
+  Object.assign(tables.memberships[0], {
+    createdAt: now - 60 * day,
+    updatedAt: now - 40 * day,
+    lastStampAt: now - 40 * day,
+  });
+  Object.assign(tables.campaigns[0], {
+    type: 'winback',
+    rules: { audience: 'inactive_days', daysInactive: 30 },
+    status: 'active',
+    activationStatus: 'active',
+    automationEnabled: true,
+    schedule: { mode: 'recurring' },
+  });
+  const ctx = buildCtx(tables);
+  const sweep = async (referenceNow) => {
+    await runAutomationSweepInternal._handler(ctx, { phase: 'recurring', referenceNow });
+  };
+  await sweep(now);
+  expect(ctx.db.rows('messageLog')).toHaveLength(1);
+  await sweep(now + day);
+  expect(ctx.db.rows('messageLog')).toHaveLength(1);
+  // A reverted event cannot restart the episode.
+  const returnedAt = now + 2 * day;
+  tables.events.push({
+    _id: 'reverted_stamp',
+    businessId: BUSINESS_ID,
+    customerUserId: CUSTOMER_ID,
+    type: 'STAMP_ADDED',
+    createdAt: returnedAt,
+    reversalEventId: 'undo_1',
+  });
+  await sweep(now + 40 * day);
+  expect(ctx.db.rows('messageLog')).toHaveLength(1);
+  tables.events.push({
+    _id: 'effective_stamp',
+    businessId: BUSINESS_ID,
+    customerUserId: CUSTOMER_ID,
+    type: 'STAMP_ADDED',
+    createdAt: returnedAt,
+  });
+  await ctx.db.patch(MEMBERSHIP_ID, { lastStampAt: returnedAt, updatedAt: returnedAt });
+  await sweep(returnedAt + day);
+  expect(ctx.db.rows('messageLog')).toHaveLength(1);
+  await sweep(returnedAt + 35 * day);
+  expect(ctx.db.rows('messageLog')).toHaveLength(2);
+  await sweep(returnedAt + 36 * day);
+  expect(ctx.db.rows('messageLog')).toHaveLength(2);
 });

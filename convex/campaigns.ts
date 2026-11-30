@@ -31,6 +31,7 @@ import { classifyCampaignState } from './lib/campaignState';
 import { assertExpectedUpdatedAt } from './lib/editConflicts';
 import { markSmartManagerDirty } from './lib/smartManagerDirty';
 import { sendPushNotificationToUser } from './pushNotifications';
+import { isCanonicalRecommendationEventEffective } from './recommendations';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_CHANNELS: Array<'in_app' | 'push'> = ['in_app'];
@@ -557,6 +558,11 @@ function israelYearStart(year: number) {
   return high;
 }
 
+const WINBACK_EPISODE_EVENT_LIMIT = 64;
+
+// A recurring winback is once per inactivity episode, not once for life.
+// Require an effective recorded visit after a prior contact before reopening.
+// Membership edits or a reversed stamp must not reopen an episode.
 async function hasAutomationHistory(
   ctx: any,
   campaignId: Id<'campaigns'>,
@@ -564,6 +570,44 @@ async function hasAutomationHistory(
   type: ManagementCampaignType,
   now: number
 ) {
+  if (type === 'winback') {
+    const campaign = await ctx.db.get(campaignId);
+    if (!campaign) return true;
+    const rules = normalizeCampaignRules(type, campaign.rules);
+    if (rules.audience === 'inactive_days') {
+      const previous = await ctx.db
+        .query('messageLog')
+        .withIndex('by_campaignId_toUserId_createdAt', (q: any) =>
+          q.eq('campaignId', campaignId).eq('toUserId', userId)
+        )
+        .order('desc')
+        .first();
+      if (!previous) return false;
+      if (previous.createdAt >= now) return true;
+      const events = await ctx.db
+        .query('events')
+        .withIndex('by_businessId_customerUserId_createdAt', (q: any) =>
+          q.eq('businessId', campaign.businessId)
+            .eq('customerUserId', userId)
+            .gte('createdAt', previous.createdAt)
+        )
+        .order('desc')
+        .take(WINBACK_EPISODE_EVENT_LIMIT + 1);
+      // Unbounded/ambiguous histories do not authorize another send.
+      if (events.length > WINBACK_EPISODE_EVENT_LIMIT) return true;
+      const visits = events.filter(
+        (event: Doc<'events'>) =>
+          event.type === 'STAMP_ADDED' &&
+          event.createdAt > previous.createdAt &&
+          isCanonicalRecommendationEventEffective(event)
+      );
+      if (visits.length === 0) return true;
+      const lastVisit = Math.max(...visits.map((event: Doc<'events'>) => event.createdAt));
+      // Also suppress a stale membership's match if the customer has
+      // returned on another card belonging to the same business.
+      return now - lastVisit < rules.daysInactive * DAY_MS;
+    }
+  }
   if (type === 'birthday' || type === 'anniversary') {
     const year = getIsraelYear(now),
       start = israelYearStart(year),

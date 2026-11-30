@@ -66,3 +66,7 @@ Required: regression suite, exact CI, bounded isolated Convex acceptance, render
 ## First implementation slice
 
 Draft and paused campaigns are secondary operational inventory, not primary recommendations based only on lifecycle. Actual inactive and near-reward opportunities may appear as primary with specific action copy. Existing winback results expose a closed-window evidence assessment; it is descriptive and does not yet drive automatic follow-up. This slice is not completion of continuous optimization, real incentives, shared arbitration, personal learning or economic ranking.
+
+## Second implementation slice
+
+Management recurring winback now permits a new contact after an effective recorded return and a fresh inactivity interval, instead of blocking the same campaign forever. It preserves annual/welcome dedupe behavior and does not enable an unapproved escalation. The legacy and batched recurring paths use the shared history guard. Bounded event history fails closed. Cross-campaign arbitration, continuous Smart Manager approvals and incentive fulfillment remain separate acceptance blockers; no claim of full stage 3/6 completion.
