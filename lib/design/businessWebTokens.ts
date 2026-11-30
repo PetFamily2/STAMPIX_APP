@@ -48,6 +48,7 @@ export const BUSINESS_WEB_TOKENS = {
     pageTitle: { fontSize: 22, lineHeight: 28, fontWeight: '600' as const },
     sectionTitle: { fontSize: 16, lineHeight: 22, fontWeight: '600' as const },
     cardTitle: { fontSize: 15, lineHeight: 21, fontWeight: '600' as const },
+    button: { fontSize: 16, lineHeight: 20, fontWeight: '600' as const },
     kpiValue: { fontSize: 28, lineHeight: 34, fontWeight: '600' as const },
     body: { fontSize: 14, lineHeight: 21, fontWeight: '400' as const },
     secondaryBody: {
@@ -74,3 +75,12 @@ export const BUSINESS_WEB_TOKENS = {
     elevation: 0,
   },
 } as const;
+
+// HTML islands use the same typography as React Native Web components.
+// Keep this adapter scoped to callers; never override icon fonts globally.
+export function businessWebTypographyCss(
+  role: keyof typeof BUSINESS_WEB_TOKENS.typography
+) {
+  const { fontSize, lineHeight, fontWeight } = BUSINESS_WEB_TOKENS.typography[role];
+  return `font-size:${fontSize}px;line-height:${lineHeight}px;font-weight:${fontWeight};`;
+}
