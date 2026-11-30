@@ -2,6 +2,10 @@ import { afterEach, describe, expect, test } from 'bun:test';
 
 import {
   createCampaignDraft,
+  applyObservedCampaignStrategy,
+  getManagementCampaignReviewEvidence,
+  listCampaignProductOffers,
+  redeemCampaignProductOffer,
   setCampaignAutomationEnabled,
   estimateCampaignAudience,
   estimateCampaignAudiencePaged,
@@ -17,6 +21,7 @@ import {
   runAutomationSweepInternal,
   sendCampaignNow,
 } from '../campaigns';
+import { findScannerBonus, issueApprovedWinbackBonus } from '../lib/adaptiveWinback';
 import { campaignStrategyFingerprint } from '../lib/campaignStrategyReview';
 import {
   processReferralAfterJoin,
@@ -1509,4 +1514,79 @@ test('comparable winback offers prefer lower approved cost even when it runs sec
   await runAutomationSweepInternal._handler(ctx, { phase: 'recurring', referenceNow: contactAt + 15 * day });
   const grants = ctx.db.rows('messageLog').filter((row) => row.inboxPayload?.adaptiveWinbackBonus);
   expect(grants.map((row) => row.campaignId)).toEqual([cheaper._id]);
+});
+
+test('approved product entitlement is surfaced and redeemed once with business and expiry checks', async () => {
+  const tables = baseTables({ campaignChannels: ['in_app'] });
+  const campaign = tables.campaigns[0];
+  const now = Date.now();
+  Object.assign(campaign, { type: 'winback', programId: PROGRAM_ID, rules: { audience: 'inactive_days', daysInactive: 30 } });
+  campaign.adaptiveWinback = { enabled: true, fingerprint: campaignStrategyFingerprint(campaign), productName: 'קפה', limit: 1, issued: 0, unitCostAgorot: 200, budgetAgorot: 200 };
+  const ctx = buildCtx(tables);
+  const offer = await issueApprovedWinbackBonus(ctx, campaign, CUSTOMER_ID, now, 0);
+  const messageId = await ctx.db.insert('messageLog', { ...offer, channel: 'in_app', status: 'sent', createdAt: now,
+    campaignId: CAMPAIGN_ID, businessId: BUSINESS_ID, toUserId: CUSTOMER_ID });
+  const args = { businessId: BUSINESS_ID, customerUserId: CUSTOMER_ID, messageId };
+  expect(await findScannerBonus(ctx, { businessId: BUSINESS_ID, userId: CUSTOMER_ID, programId: PROGRAM_ID, now })).toBeNull();
+  expect(await listCampaignProductOffers._handler(ctx, args)).toEqual([
+    { messageId, productName: 'קפה', expiresAt: now + 14 * 86_400_000 },
+  ]);
+  await expect(redeemCampaignProductOffer._handler(ctx, { ...args, customerUserId: REFERRER_ID })).rejects.toThrow('CAMPAIGN_PRODUCT_NOT_AVAILABLE');
+  await expect(redeemCampaignProductOffer._handler(buildCtx(tables, REFERRER_ID), args)).rejects.toThrow('NOT_AUTHORIZED');
+  expect((await redeemCampaignProductOffer._handler(ctx, args)).alreadyRedeemed).toBe(false);
+  expect((await redeemCampaignProductOffer._handler(ctx, args)).alreadyRedeemed).toBe(true);
+  expect(await listCampaignProductOffers._handler(ctx, args)).toEqual([]);
+  const expiredId = await ctx.db.insert('messageLog', { ...offer, channel: 'in_app', status: 'sent', createdAt: now,
+    campaignId: CAMPAIGN_ID, businessId: BUSINESS_ID, toUserId: CUSTOMER_ID,
+    inboxPayload: { ...offer.inboxPayload, adaptiveWinbackBonus: { ...offer.inboxPayload.adaptiveWinbackBonus, expiresAt: now - 1 } },
+  });
+  await expect(redeemCampaignProductOffer._handler(ctx, { ...args, messageId: expiredId })).rejects.toThrow('CAMPAIGN_PRODUCT_EXPIRED');
+});
+
+test('a due welcome campaign wins over a lower priority direct manual send', async () => {
+  const tables = baseTables({ campaignChannels: ['in_app'] });
+  const promo = tables.campaigns[0];
+  const now = Date.now();
+  tables.campaigns.push({ ...promo, _id: 'welcome_due', type: 'welcome', status: 'active', activationStatus: 'active',
+    schedule: { mode: 'one_time', sendAt: now - 10_000 },
+    rules: { audience: 'new_customers', joinedWithinDays: 14 },
+  });
+  const ctx = buildCtx(tables);
+  const result = await sendCampaignNow._handler(ctx, { businessId: BUSINESS_ID, campaignId: CAMPAIGN_ID });
+  expect(result.sentCount).toBe(0);
+  await runAutomationSweepInternal._handler(ctx, { phase: 'one_time', referenceNow: now });
+  expect(ctx.db.rows('messageLog').map((row) => row.campaignId)).toEqual(['welcome_due']);
+});
+
+test('strategy changes need mature same-copy cohorts and explicit fresh owner approval', async () => {
+  const tables = baseTables({ campaignChannels: ['in_app'] });
+  const campaign = tables.campaigns[0];
+  campaign.type = 'winback';
+  const ctx = buildCtx(tables);
+  const now = Date.now();
+  const args = { businessId: BUSINESS_ID, campaignId: CAMPAIGN_ID };
+  const original = campaign.messageBody;
+  const fingerprint = campaignStrategyFingerprint(campaign);
+  for (let cohort = 0; cohort < 2; cohort++) {
+    const sentAt = now - (20 + cohort) * 86_400_000;
+    await ctx.db.insert('campaignRuns', { ...args, sentAt, deliveredCount: 10 });
+    for (let i = 0; i < 10; i++) {
+      await ctx.db.insert('messageLog', {
+        campaignId: CAMPAIGN_ID, businessId: BUSINESS_ID, toUserId: 'contact_' + cohort + '_' + i,
+        channel: 'in_app', status: 'sent', createdAt: sentAt, _creationTime: sentAt,
+        inboxPayload: { campaignStrategyFingerprint: fingerprint },
+      });
+    }
+  }
+  const review = await getManagementCampaignReviewEvidence._handler(ctx, args);
+  expect(review.learning.state).toBe('review_strategy');
+  expect((await ctx.db.get(CAMPAIGN_ID)).messageBody).toBe(original);
+  await expect(applyObservedCampaignStrategy._handler(ctx, {
+    ...args, proposalKey: 'invalid', expectedUpdatedAt: campaign.updatedAt,
+  })).rejects.toThrow('CAMPAIGN_STRATEGY_STALE');
+  await applyObservedCampaignStrategy._handler(ctx, {
+    ...args, proposalKey: review.proposal.key, expectedUpdatedAt: campaign.updatedAt,
+  });
+  expect((await ctx.db.get(CAMPAIGN_ID)).messageBody).toBe(review.proposal.body);
+  expect((await ctx.db.get(CAMPAIGN_ID)).automationEnabled).toBe(false);
 });

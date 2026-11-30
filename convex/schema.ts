@@ -1819,6 +1819,7 @@ export default defineSchema({
       limit: v.number(),
       unitCostAgorot: v.number(),
       budgetAgorot: v.number(),
+      productName: v.optional(v.string()),
       issued: v.number(),
       enabled: v.boolean(),
     })),
@@ -1832,6 +1833,8 @@ export default defineSchema({
     .index('by_activationStatus', ['activationStatus'])
     .index('by_automationEnabled', ['automationEnabled'])
     .index('by_businessId_automationEnabled', ['businessId', 'automationEnabled'])
+    .index('by_businessId_activationStatus', ['businessId', 'activationStatus'])
+    .index('by_businessId_deliveryAttempt', ['businessId', 'managementDelivery.nextAttemptAt'])
     .index('by_managementDelivery_nextAttemptAt', [
       'managementDelivery.nextAttemptAt',
     ]),

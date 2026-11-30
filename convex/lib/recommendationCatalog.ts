@@ -378,22 +378,36 @@ function evidence(
   };
 }
 
+const BUSINESS_NEED_ORDER: Record<RecommendationStableId, number> = {
+  'subscription.action_required': 0,
+  'setup.address.resolve': 1,
+  'setup.profile.complete': 2,
+  'program.publish_draft': 3,
+  'program.publish_first': 3,
+  'subscription.quota_near': 4,
+  'retention.reengage_inactive': 5,
+  'growth.near_reward': 5,
+  'team.pending_invitations': 6,
+  'campaign.next_scheduled': 7,
+  'campaign.publish_draft': 8,
+  'campaign.resume_paused': 8,
+  'campaign.create_first': 9,
+};
+
 function compareCandidates(left: Candidate, right: Candidate) {
-  const isCustomerOpportunity = (candidate: Candidate) =>
-    candidate.stableId === 'retention.reengage_inactive' ||
-    candidate.stableId === 'growth.near_reward';
-  if (isCustomerOpportunity(left) && isCustomerOpportunity(right)) {
-    const reach = safeCount(right.count ?? 0) - safeCount(left.count ?? 0);
-    if (reach !== 0) return reach;
-  }
-  return (
-    left.priority - right.priority ||
-    (left.stableId === 'campaign.create_first' ? 1 : 0) -
-      (right.stableId === 'campaign.create_first' ? 1 : 0) ||
+  const generic = Number(left.stableId === 'campaign.create_first') -
+    Number(right.stableId === 'campaign.create_first');
+  if (generic) return generic;
+  const priority = left.priority - right.priority;
+  if (priority) return priority;
+  const need = BUSINESS_NEED_ORDER[left.stableId] - BUSINESS_NEED_ORDER[right.stableId];
+  if (need) return need;
+  const leftReach = safeCount(left.count ?? 0);
+  const rightReach = safeCount(right.count ?? 0);
+  return rightReach - leftReach ||
     CATEGORY_SEVERITY[left.category] - CATEGORY_SEVERITY[right.category] ||
     right.evidenceObservedAt - left.evidenceObservedAt ||
-    left.stableId.localeCompare(right.stableId)
-  );
+    left.stableId.localeCompare(right.stableId);
 }
 
 function addCandidate(
@@ -831,15 +845,14 @@ export function buildBusinessRecommendationCatalog(
     }
   }
 
-  const eligible = [...candidates.values()];
+  const eligible = [...candidates.values()].sort(compareCandidates);
   const ranked = eligible
     .filter(
       (candidate) =>
         !options?.suppressEvidence?.has(
           `${candidate.stableId}|${candidate.evidenceFingerprint}`
         )
-    )
-    .sort(compareCandidates);
+    );
   const primaryIndex = ranked.findIndex(
     (candidate) => candidate.secondaryOnly !== true
   );

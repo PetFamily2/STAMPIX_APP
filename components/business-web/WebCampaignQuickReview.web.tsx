@@ -49,6 +49,10 @@ export function WebCampaignQuickReview({
   );
   const estimate = useAction(api.campaigns.estimateCampaignAudiencePaged);
   const toggle = useMutation(api.campaigns.setCampaignAutomationEnabled);
+  const applyStrategy = useMutation(
+    api.campaigns.applyObservedCampaignStrategy
+  );
+  const [confirmStrategy, setConfirmStrategy] = useState(false);
   const [stats, setStats] = useState<{
     revision: number;
     total: number;
@@ -60,6 +64,7 @@ export function WebCampaignQuickReview({
   const [offerEnabled, setOfferEnabled] = useState(false);
   const [offerLimit, setOfferLimit] = useState('');
   const [offerBudget, setOfferBudget] = useState('');
+  const [productName, setProductName] = useState('');
   const [margin, setMargin] = useState('');
   const [benefitCost, setBenefitCost] = useState('');
   const [redemptionCount, setRedemptionCount] = useState('');
@@ -74,7 +79,8 @@ export function WebCampaignQuickReview({
     unitCostAgorot > 0 &&
     Number.isSafeInteger(budgetAgorot) &&
     budgetAgorot <= 100_000_000 &&
-    limit * unitCostAgorot <= budgetAgorot;
+    limit * unitCostAgorot <= budgetAgorot &&
+    productName.trim().length <= 80;
   const economics =
     margin.trim() && benefitCost.trim() && redemptionCount.trim()
       ? estimateIncentiveBreakEven({
@@ -86,11 +92,15 @@ export function WebCampaignQuickReview({
   const locked = useRef(false);
   const alive = useRef(true);
   const revision = draft?.updatedAt;
+  const proposal = reviewEvidence?.proposal;
+  useEffect(() => setConfirmStrategy(false), [proposal?.key, revision]);
   useBusinessWebUnsavedChanges(busy || offerEnabled);
   useEffect(() => {
     setOfferEnabled(false);
     setOfferLimit('');
     setOfferBudget('');
+    setConfirmStrategy(false);
+    setProductName('');
     setBenefitCost('');
     setConfirmed(false);
   }, [activeBusinessId, id]);
@@ -186,7 +196,16 @@ export function WebCampaignQuickReview({
         enabled: true,
         expectedUpdatedAt: draft.updatedAt,
         ...(offerEnabled
-          ? { approveWinbackBonus: { limit, unitCostAgorot, budgetAgorot } }
+          ? {
+              approveWinbackBonus: {
+                limit,
+                unitCostAgorot,
+                budgetAgorot,
+                ...(productName.trim()
+                  ? { productName: productName.trim() }
+                  : {}),
+              },
+            }
           : {}),
       });
       if (alive.current) {
@@ -348,7 +367,8 @@ export function WebCampaignQuickReview({
         ) : null}
         {draft.automationEnabled && draft.winbackBonusEnabled ? (
           <Text style={styles.body}>
-            מעקב עם חותמת בונוס פעיל ללקוחות שלא חזרו.
+            מעקב עם {draft.winbackProductName ?? 'חותמת בונוס'} פעיל ללקוחות שלא
+            חזרו.
           </Text>
         ) : null}
         {allowActivation &&
@@ -362,11 +382,7 @@ export function WebCampaignQuickReview({
         {canApproveOffer ? (
           <View style={styles.preview}>
             <PwaButton
-              label={
-                offerEnabled
-                  ? 'הסרת חותמת הבונוס מהאישור'
-                  : 'הוספת חותמת בונוס למעקב'
-              }
+              label={offerEnabled ? 'הסרת ההטבה מהאישור' : 'הוספת הטבה למעקב'}
               variant="secondary"
               onPress={() => {
                 setConfirmed(false);
@@ -377,8 +393,21 @@ export function WebCampaignQuickReview({
             {offerEnabled ? (
               <>
                 <Text style={styles.body}>
-                  אחרי 14 ימים ללא ביקור, תישלח הטבה אישית ל־14 ימים. החותמת
-                  תתווסף בסריקה בעסק, אם יש מקום לשתי חותמות בכרטיסייה.
+                  אחרי לפחות 14 ימים ללא ביקור, תישלח הטבה אישית בתוקף ל־14
+                  ימים.
+                </Text>
+                <PwaTextField
+                  label="שם המוצר להטבה (רשות)"
+                  value={productName}
+                  onChangeText={(value) => {
+                    setProductName(value);
+                    setConfirmed(false);
+                  }}
+                />
+                <Text style={styles.body}>
+                  {productName.trim()
+                    ? 'הצוות יאשר את מסירת המוצר מכרטיס הלקוח.'
+                    : 'אם שם המוצר נשאר ריק, ההטבה היא חותמת נוספת. היא מתווספת בסריקה כשיש מקום לשתי חותמות בכרטיסייה.'}
                 </Text>
                 <PwaTextField
                   label="מספר הטבות מרבי"
@@ -389,7 +418,7 @@ export function WebCampaignQuickReview({
                   }}
                 />
                 <PwaTextField
-                  label="עלות משוערת לחותמת נוספת (₪)"
+                  label="עלות משוערת לכל מימוש (₪)"
                   value={benefitCost}
                   onChangeText={(value) => {
                     setBenefitCost(value);
@@ -412,6 +441,54 @@ export function WebCampaignQuickReview({
                 ) : null}
               </>
             ) : null}
+          </View>
+        ) : null}
+        {proposal && activeBusiness?.staffRole === 'owner' ? (
+          <View style={styles.preview}>
+            <Text style={styles.label}>
+              הצעה לשינוי ההודעה לפי תוצאות הקמפיין
+            </Text>
+            <Text style={styles.label}>{proposal.title}</Text>
+            <Text style={styles.body}>{proposal.body}</Text>
+            {draft.automationEnabled || draft.scheduleMode === 'one_time' ? (
+              <Text style={styles.body}>השהו את הקמפיין לפני אישור ההצעה.</Text>
+            ) : (
+              <PwaButton
+                label={
+                  confirmStrategy
+                    ? 'אישור ושמירת ההודעה'
+                    : 'בחירת ההודעה המוצעת'
+                }
+                disabled={busy}
+                onPress={async () => {
+                  if (!confirmStrategy) {
+                    setConfirmStrategy(true);
+                    return;
+                  }
+                  if (!activeBusinessId || locked.current) return;
+                  locked.current = true;
+                  setBusy(true);
+                  setError('');
+                  try {
+                    await applyStrategy({
+                      businessId: activeBusinessId,
+                      campaignId: id,
+                      expectedUpdatedAt: draft.updatedAt,
+                      proposalKey: proposal.key,
+                    });
+                  } catch {
+                    if (alive.current)
+                      setError('ההצעה השתנתה או שאין הרשאה לשמור אותה.');
+                  } finally {
+                    locked.current = false;
+                    if (alive.current) {
+                      setBusy(false);
+                      setConfirmStrategy(false);
+                    }
+                  }
+                }}
+              />
+            )}
           </View>
         ) : null}
         {error ? (

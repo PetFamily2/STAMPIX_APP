@@ -1,6 +1,6 @@
-import { useQuery } from 'convex/react';
+import { useMutation, useQuery } from 'convex/react';
 import { type Href, useRouter } from 'expo-router';
-import { Component, type ReactNode } from 'react';
+import { Component, type ReactNode, useState } from 'react';
 import { Modal, ScrollView, StyleSheet, View } from 'react-native';
 import { BusinessWebDialog } from '@/components/business-web/BusinessWebDialog';
 import { LoyaltyCardClassic } from '@/components/loyalty/LoyaltyCardClassic';
@@ -31,7 +31,7 @@ export function BusinessWebCustomerDetails(props: Props) {
           maxWidth={680}
         >
           <DetailsErrorBoundary>
-            <CustomerDetailsContent {...props} />
+            <CustomerDetailsContent key={`${props.businessId}:${props.customerUserId}`} {...props} />
           </DetailsErrorBoundary>
         </BusinessWebDialog>
       </View>
@@ -62,6 +62,18 @@ function CustomerDetailsContent({
       ? { businessId, deferLargeStats: true }
       : 'skip'
   );
+  const offers = useQuery(
+    api.campaigns.listCampaignProductOffers,
+    card && business?.capabilities?.scanner_access
+      ? { businessId, customerUserId }
+      : 'skip'
+  );
+  const redeemOffer = useMutation(api.campaigns.redeemCampaignProductOffer);
+  const [selectedOffer, setSelectedOffer] = useState<Id<'messageLog'> | null>(
+    null
+  );
+  const [offerBusy, setOfferBusy] = useState(false);
+  const [offerStatus, setOfferStatus] = useState('');
   if (card === undefined) {
     return (
       <Text style={styles.body} role="status">
@@ -77,7 +89,8 @@ function CustomerDetailsContent({
     );
   }
   const existingWinback = (campaigns ?? []).filter(
-    (campaign) => campaign.type === 'winback' && campaign.lifecycle !== 'archived'
+    (campaign) =>
+      campaign.type === 'winback' && campaign.lifecycle !== 'archived'
   );
   const directCampaign =
     existingWinback.length === 1 && business?.capabilities?.edit_campaigns
@@ -103,14 +116,66 @@ function CustomerDetailsContent({
           {card.summary.visitCount} ביקורים
         </Text>
       </View>
+      {offers?.length ? (
+        <View style={styles.section}>
+          <Text style={styles.title}>הטבות מוצר</Text>
+          {offers.map((offer) => (
+            <View key={offer.messageId} style={styles.program}>
+              <Text style={styles.title}>{offer.productName}</Text>
+              <Text style={styles.body}>
+                בתוקף עד {new Date(offer.expiresAt).toLocaleDateString('he-IL')}
+              </Text>
+              <PwaButton
+                label={
+                  selectedOffer === offer.messageId
+                    ? 'אישור מסירת המוצר'
+                    : 'מימוש הטבה'
+                }
+                disabled={offerBusy}
+                onPress={async () => {
+                  if (selectedOffer !== offer.messageId) {
+                    setSelectedOffer(offer.messageId);
+                    return;
+                  }
+                  setOfferBusy(true);
+                  setOfferStatus('');
+                  try {
+                    const result = await redeemOffer({
+                      businessId,
+                      customerUserId,
+                      messageId: offer.messageId,
+                    });
+                    setOfferStatus(
+                      result.alreadyRedeemed
+                        ? 'ההטבה כבר מומשה.'
+                        : 'מימוש ההטבה נרשם.'
+                    );
+                  } catch {
+                    setOfferStatus('המימוש לא הושלם. בדקו שההטבה עדיין זמינה.');
+                  } finally {
+                    setOfferBusy(false);
+                    setSelectedOffer(null);
+                  }
+                }}
+              />
+            </View>
+          ))}
+        </View>
+      ) : null}
+      {offerStatus ? (
+        <Text style={styles.body} role="status">
+          {offerStatus}
+        </Text>
+      ) : null}
       <View style={styles.guidance}>
         <Text style={styles.title}>
           {webCustomerStateLabel(card.summary.customerState)}
         </Text>
-        {card.summary.customerState === 'NEEDS_WINBACK' &&
-        canOpenWinback ? (
+        {card.summary.customerState === 'NEEDS_WINBACK' && canOpenWinback ? (
           <PwaButton
-            label={directCampaign ? 'פתיחת קמפיין החזרה' : 'קמפיין החזרת לקוחות'}
+            label={
+              directCampaign ? 'פתיחת קמפיין החזרה' : 'קמפיין החזרת לקוחות'
+            }
             disabled={campaigns === undefined}
             onPress={() => {
               onClose();
@@ -127,8 +192,7 @@ function CustomerDetailsContent({
             }}
           />
         ) : null}
-        {card.summary.customerState === 'NEEDS_WINBACK' &&
-        canOpenWinback ? (
+        {card.summary.customerState === 'NEEDS_WINBACK' && canOpenWinback ? (
           <Text style={styles.caption}>
             קמפיין לקבוצת לקוחות · שליחה רק לאחר אישור
           </Text>

@@ -153,8 +153,10 @@ for (const [name, source] of oldTables) {
     (name === 'businesses' &&
       withoutApprovedDiscoveryIndexes(next) === source) ||
     (name === 'campaigns' &&
-      next?.replace("    adaptiveWinback: v.optional(v.object({\n      fingerprint: v.string(),\n      limit: v.number(),\n      unitCostAgorot: v.number(),\n      budgetAgorot: v.number(),\n      issued: v.number(),\n      enabled: v.boolean(),\n    })),\n", '')
-        .replace("    .index('by_businessId_automationEnabled', ['businessId', 'automationEnabled'])\n", '') === source) ||
+      next?.replace("    adaptiveWinback: v.optional(v.object({\n      fingerprint: v.string(),\n      limit: v.number(),\n      unitCostAgorot: v.number(),\n      budgetAgorot: v.number(),\n      productName: v.optional(v.string()),\n      issued: v.number(),\n      enabled: v.boolean(),\n    })),\n", '')
+        .replace("    .index('by_businessId_automationEnabled', ['businessId', 'automationEnabled'])\n", '')
+        .replace("    .index('by_businessId_activationStatus', ['businessId', 'activationStatus'])\n", '')
+        .replace("    .index('by_businessId_deliveryAttempt', ['businessId', 'managementDelivery.nextAttemptAt'])\n", '') === source) ||
     (name === 'campaignRuns' &&
       next?.replace("    managementMeasurement: v.optional(v.object({\n      state: v.union(v.literal('pending'), v.literal('complete'), v.literal('unavailable')),\n      page: v.number(),\n      cursor: v.optional(v.string()),\n      contacted: v.number(),\n      returned: v.number(),\n      redemptions: v.number(),\n    })),\n", '') === source) ||
     (name === 'staffInvites' &&

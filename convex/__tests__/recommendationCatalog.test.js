@@ -547,3 +547,14 @@ test('chooses the larger verified customer opportunity instead of fixed retentio
   expect(result.primary?.stableId).toBe('growth.near_reward');
   expect(result.primary?.count).toBe(15);
 });
+
+test('ranks all eligible recommendations by business need before operational inventory', () => {
+  const input = campaignCreateInput();
+  input.facts.team.value.unexpiredPendingInvitationCount = 20;
+  input.facts.customerLifecycleSegments.inactive = known({ count: 3, evidenceFingerprint: 'inactive_3' });
+  input.facts.customerLifecycleSegments.nearReward = known({ count: 1, evidenceFingerprint: 'near_1' });
+  const result = buildBusinessRecommendationCatalog(input, { includeAllEligible: true });
+  expect(result.allEligible.map(({ stableId }) => stableId)).toEqual([
+    'retention.reengage_inactive', 'growth.near_reward', 'team.pending_invitations', 'campaign.create_first',
+  ]);
+});

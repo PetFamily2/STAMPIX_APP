@@ -1,5 +1,5 @@
 import type { Doc, Id } from '../_generated/dataModel';
-import type { MutationCtx } from '../_generated/server';
+import type { MutationCtx, QueryCtx } from '../_generated/server';
 import {
   buildCampaignInboxSnapshot,
   campaignStrategyFingerprint,
@@ -39,6 +39,10 @@ type BonusGrant = {
   version: 1;
   expiresAt: number;
   redeemedEventId?: Id<'events'>;
+  productName?: string;
+  programId?: Id<'loyaltyPrograms'>;
+  redeemedAt?: number;
+  redeemedBy?: Id<'users'>;
 };
 
 export function readBonusGrant(log: Doc<'messageLog'>): BonusGrant | null {
@@ -63,13 +67,17 @@ export async function findScannerBonus(
 ) {
   const log = await latestProgramBonus(ctx, input);
   const grant = log && readBonusGrant(log);
-  return log && grant && !grant.redeemedEventId && grant.expiresAt > input.now
+  return log &&
+    grant &&
+    !grant.productName &&
+    !grant.redeemedEventId &&
+    grant.expiresAt > input.now
     ? { log, grant }
     : null;
 }
 
-async function latestProgramBonus(
-  ctx: Pick<MutationCtx, 'db'>,
+export async function latestProgramBonus(
+  ctx: Pick<QueryCtx, 'db'>,
   input: {
     businessId: Id<'businesses'>;
     programId: Id<'loyaltyPrograms'>;
@@ -163,7 +171,7 @@ export async function issueApprovedWinbackBonus(
   if (
     !membership?.isActive ||
     membership.businessId !== campaign.businessId ||
-    membership.currentStamps + 2 > program.maxStamps
+    (!approval.productName && membership.currentStamps + 2 > program.maxStamps)
   )
     return null;
   const existing = await latestProgramBonus(ctx, {
@@ -179,13 +187,21 @@ export async function issueApprovedWinbackBonus(
     timeStyle: 'short',
     timeZone: 'Asia/Jerusalem',
   }).format(expiresAt);
-  const messageBody = `בביקור הבא תקבלו חותמת נוספת בכרטיסייה של המועדון שנבחרה לקמפיין, כל עוד נותר מקום לשתי חותמות. ההטבה אישית וזמינה עד ${expiration}.`;
+  const messageBody = approval.productName
+    ? `מחכה לכם בעסק: ${approval.productName}. הציגו הודעה זו לצוות. ההטבה אישית וחד־פעמית עד ${expiration}.`
+    : `בביקור הבא תקבלו חותמת נוספת בכרטיסייה של המועדון שנבחרה לקמפיין, כל עוד נותר מקום לשתי חותמות. ההטבה אישית וזמינה עד ${expiration}.`;
   const inbox = buildCampaignInboxSnapshot({ ...campaign, messageBody });
   return {
     dedupeKey: bonusGrantKey(campaign.businessId, campaign.programId),
     inboxPayload: {
       ...inbox,
-      adaptiveWinbackBonus: { version: 1 as const, expiresAt },
+      adaptiveWinbackBonus: {
+        version: 1 as const,
+        expiresAt,
+        ...(approval.productName
+          ? { productName: approval.productName, programId: campaign.programId }
+          : {}),
+      },
     },
   };
 }
