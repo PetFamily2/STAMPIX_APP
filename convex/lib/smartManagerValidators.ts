@@ -243,7 +243,12 @@ export const smartManagerFactEnvelopeValidator = v.object({
         v.object({ count: v.number(), evidenceFingerprint: v.string() })
       ),
       inactive: fact(
-        v.object({ count: v.number(), evidenceFingerprint: v.string() })
+        v.object({
+          count: v.number(),
+          evidenceFingerprint: v.string(),
+          activeWinbackConfigured: v.optional(v.boolean()),
+          activeWinbackCoveredCount: v.optional(v.number()),
+        })
       ),
     }),
   }),

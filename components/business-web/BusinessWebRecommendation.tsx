@@ -525,7 +525,7 @@ function RecommendationCopy({
   stored: StoredRecommendation | null;
 }) {
   const title = choice.kind === 'rule' ? rule?.title : stored?.title;
-  const winback = choice.kind === 'rule' && rule?.stableId === 'retention.reengage_inactive' && canPrepareWinback;
+  const winback = choice.kind === 'rule' && rule?.stableId === 'retention.reengage_inactive' && rule.action.type === 'open_customers_segment' && canPrepareWinback;
   const body = winback && rule?.count != null
     ? `${rule.count} לקוחות לא ביקרו לאחרונה. כדאי להזמין אותם לחזור.`
     : choice.kind === 'rule' ? rule?.reason : stored?.body;
@@ -535,7 +535,7 @@ function RecommendationCopy({
       : stored?.primaryCta?.label || stored?.ctaLabel;
   const visualLabel = winback ? 'הכנת קמפיין החזרה' :
     choice.kind === 'rule' && rule
-      ? rule.action.type === 'open_customers_segment'
+      ? rule.action.type === 'open_customers_segment' || rule.stableId === 'retention.reengage_inactive'
         ? recordLabel
         : getRecommendationVisualCtaLabel(rule.action)
       : recordLabel;

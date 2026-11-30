@@ -156,6 +156,8 @@ export type RecommendationCatalogInput = {
       inactive: Fact<{
         count: number;
         evidenceFingerprint: string;
+        activeWinbackConfigured?: boolean;
+        activeWinbackCoveredCount?: number;
       }>;
     };
   };
@@ -719,21 +721,26 @@ export function buildBusinessRecommendationCatalog(
       hasRecommendationAccess(input, 'retention.reengage_inactive') &&
       safeCount(inactive.value.count) >= MIN_MEANINGFUL_SEGMENT_COUNT
     ) {
-      const count = safeCount(inactive.value.count);
-      addCandidate(candidates, {
+      const total = safeCount(inactive.value.count);
+      const configured = inactive.value.activeWinbackConfigured === true;
+      const covered = configured
+        ? Math.min(total, safeCount(inactive.value.activeWinbackCoveredCount ?? 0))
+        : 0;
+      const count = total - covered;
+      if (count >= MIN_MEANINGFUL_SEGMENT_COUNT) addCandidate(candidates, {
         stableId: 'retention.reengage_inactive',
         category: 'retention',
         priority: 2,
-        title: 'החזרת לקוחות שלא ביקרו',
-        reason:
-          count === 1
+        title: configured ? 'בדיקת כיסוי קמפיין החזרה' : 'החזרת לקוחות שלא ביקרו',
+        reason: configured
+          ? `${count} לקוחות לא מכוסים כרגע על ידי קמפיין החזרה פעיל. בדקו אם יש להתאים את הקמפיין הקיים.`
+          : count === 1
             ? 'לקוח אחד חרג מסף חוסר הפעילות של העסק. כדאי לבדוק אם אפשר לעודד ביקור נוסף.'
             : `${count} לקוחות חרגו מסף חוסר הפעילות של העסק. כדאי לבדוק אם אפשר לעודד ביקור נוסף.`,
-        ctaLabel: 'בדיקת לקוחות להחזרה',
-        action: {
-          type: 'open_customers_segment',
-          segment: 'at_risk',
-        },
+        ctaLabel: configured ? 'בדיקת קמפיינים פעילים' : 'בדיקת לקוחות להחזרה',
+        action: configured
+          ? { type: 'open_campaigns' }
+          : { type: 'open_customers_segment', segment: 'at_risk' },
         count,
         tone: 'retention',
         ...evidence(
@@ -741,7 +748,8 @@ export function buildBusinessRecommendationCatalog(
           inactive.observedAt,
           input.schemaVersion,
           count,
-          inactive.value.evidenceFingerprint
+          inactive.value.evidenceFingerprint,
+          ...(configured ? ['active_winback', covered] : [])
         ),
       });
     }

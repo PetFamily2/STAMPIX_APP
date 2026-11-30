@@ -235,7 +235,7 @@ async function recomputeCanonicalLifecycleEvidence(
   business: Doc<'businesses'>,
   now: number
 ) {
-  const [programs, memberships, events] = await Promise.all([
+  const [programs, memberships, events, campaigns] = await Promise.all([
     ctx.db
       .query('loyaltyPrograms')
       .withIndex('by_businessId', (q) => q.eq('businessId', business._id))
@@ -248,11 +248,16 @@ async function recomputeCanonicalLifecycleEvidence(
       .query('events')
       .withIndex('by_businessId', (q) => q.eq('businessId', business._id))
       .take(SMART_MANAGER_SOURCE_LIMITS.events + 1),
+    ctx.db
+      .query('campaigns')
+      .withIndex('by_businessId', (q) => q.eq('businessId', business._id))
+      .take(SMART_MANAGER_SOURCE_LIMITS.campaigns + 1),
   ]);
   if (
     programs.length > SMART_MANAGER_SOURCE_LIMITS.programs ||
     memberships.length > SMART_MANAGER_SOURCE_LIMITS.memberships ||
-    events.length > SMART_MANAGER_SOURCE_LIMITS.events
+    events.length > SMART_MANAGER_SOURCE_LIMITS.events ||
+    campaigns.length > SMART_MANAGER_SOURCE_LIMITS.campaigns
   ) {
     throwRefreshRequired();
   }
@@ -263,8 +268,9 @@ async function recomputeCanonicalLifecycleEvidence(
     events,
     now,
     excludeReversedEvents: true,
+    campaigns,
   }).inactive;
-  if (inactive.state !== 'known') {
+  if (inactive.state !== 'known' || inactive.value.activeWinbackConfigured === true) {
     throwRefreshRequired();
   }
   return {
