@@ -101,3 +101,25 @@ export function learnFromComparableCampaignCohorts(input: {
         : ('observe' as const),
   };
 }
+
+export function buildCampaignInboxSnapshot(campaign: Pick<Doc<'campaigns'>,
+  'type' | 'programId' | 'rules' | 'messageTitle' | 'messageBody' | 'channels' | 'title'>) {
+  return {
+    title: campaign.messageTitle ?? campaign.title ?? 'עדכון חדש מהעסק',
+    body: campaign.messageBody ?? 'יש לכם עדכון חדש. היכנסו לצפות בפרטים.',
+    campaignStrategyFingerprint: campaignStrategyFingerprint(campaign),
+  };
+}
+
+// Every delivery in the exact verified cohort must have the same frozen
+// strategy. Legacy inbox entries without snapshots cannot authorize learning.
+export function readCohortStrategyFingerprint(logs: Pick<Doc<'messageLog'>, 'inboxPayload'>[]) {
+  let fingerprint: string | undefined;
+  for (const log of logs) {
+    const value = log.inboxPayload?.campaignStrategyFingerprint;
+    if (typeof value !== 'string' || !value.startsWith('sm_sha256_') ||
+        (fingerprint !== undefined && fingerprint !== value)) return undefined;
+    fingerprint = value;
+  }
+  return fingerprint;
+}

@@ -1777,7 +1777,6 @@ export default defineSchema({
         ),
         referenceNow: v.number(),
         revision: v.number(),
-        strategyFingerprint: v.optional(v.string()),
         cursor: v.union(v.string(), v.null()),
         page: v.number(),
         targeted: v.number(),
@@ -1833,7 +1832,6 @@ export default defineSchema({
     campaignId: v.id('campaigns'),
     programId: v.optional(v.id('loyaltyPrograms')),
     campaignType: v.string(),
-    strategyFingerprint: v.optional(v.string()),
     family: v.optional(
       v.union(
         v.literal('lifecycle'),

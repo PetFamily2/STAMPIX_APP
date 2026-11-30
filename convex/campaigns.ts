@@ -33,7 +33,7 @@ import {
 } from './lib/campaignObservedReturns';
 import { recordCampaignRun } from './lib/campaignRuns';
 import { classifyCampaignState } from './lib/campaignState';
-import { campaignStrategyFingerprint, learnFromComparableCampaignCohorts, recommendCampaignReview } from './lib/campaignStrategyReview';
+import { buildCampaignInboxSnapshot, campaignStrategyFingerprint, learnFromComparableCampaignCohorts, readCohortStrategyFingerprint, recommendCampaignReview } from './lib/campaignStrategyReview';
 import { assertExpectedUpdatedAt } from './lib/editConflicts';
 import { markSmartManagerDirty } from './lib/smartManagerDirty';
 import { loadActiveSmartManagerPolicy } from './lib/smartManagerPolicy';
@@ -754,6 +754,7 @@ async function sendAutomationForCampaign(
       toUserId: userId,
       channel: 'in_app',
       status: 'sent',
+      inboxPayload: buildCampaignInboxSnapshot(campaign),
       createdAt: now,
     });
     // The same recipient may legitimately receive a later recurring run.
@@ -777,7 +778,6 @@ async function sendAutomationForCampaign(
       campaignId: campaign._id,
       programId: campaign.programId ?? undefined,
       campaignType: campaign.type,
-      strategyFingerprint: campaignStrategyFingerprint(campaign),
       sentAt: now,
       targetedCount: estimate.total,
       deliveredCount: sentCount,
@@ -828,6 +828,7 @@ async function sendCampaignDeliveryOnce(
       toUserId: userId,
       channel: 'in_app',
       status: 'sent',
+      inboxPayload: buildCampaignInboxSnapshot(campaign),
       createdAt: now,
     });
     await attemptCampaignPushDelivery(ctx, campaign, userId);
@@ -840,7 +841,6 @@ async function sendCampaignDeliveryOnce(
       campaignId: campaign._id,
       programId: campaign.programId ?? undefined,
       campaignType: campaign.type,
-      strategyFingerprint: campaignStrategyFingerprint(campaign),
       sentAt: now,
       targetedCount: estimate.total,
       deliveredCount: sentCount,
@@ -1156,15 +1156,16 @@ export const getManagementCampaignReviewEvidence = query({
       const review = recommendCampaignReview({ run, measurement });
       if (!review) continue;
       if (!latest) latest = { ...review, sentAt: run.sentAt };
+      const cohortLogs = logs.filter((log) =>
+        log.campaignId === run.campaignId &&
+        log.createdAt === run.sentAt &&
+        log.channel === 'in_app' && log.status === 'sent'
+      );
       cohorts.push({
-        fingerprint: run.strategyFingerprint,
+        fingerprint: readCohortStrategyFingerprint(cohortLogs),
         contacted: review.contacted,
         returned: review.returned,
-        recipientIds: logs.filter((log) =>
-          log.campaignId === run.campaignId &&
-          log.createdAt === run.sentAt &&
-          log.channel === 'in_app' && log.status === 'sent'
-        ).map((log) => String(log.toUserId)),
+        recipientIds: cohortLogs.map((log) => String(log.toUserId)),
       });
     }
     return latest ? { ...latest, learning: learnFromComparableCampaignCohorts({ fingerprint, cohorts }) } : null;
@@ -1810,7 +1811,6 @@ async function queueDeliveryJob(
     mode,
     referenceNow: now,
     revision: campaign.updatedAt,
-    strategyFingerprint: campaignStrategyFingerprint(campaign),
     cursor: null,
     page: 0,
     targeted: 0,
@@ -2087,7 +2087,6 @@ async function recordDeliveryProgress(
       campaignId: campaign._id,
       programId: campaign.programId,
       campaignType: campaign.type,
-      strategyFingerprint: job.strategyFingerprint,
       sentAt: job.referenceNow,
       targetedCount: job.targeted,
       deliveredCount: job.sent,
@@ -2187,6 +2186,7 @@ export const processManagementDeliveryBatch = internalMutation({
         toUserId: user._id,
         channel: 'in_app',
         status: 'sent',
+        inboxPayload: buildCampaignInboxSnapshot(campaign),
         createdAt: job.referenceNow,
       });
       const key =

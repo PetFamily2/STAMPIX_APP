@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { recommendCampaignReview, estimateIncentiveBreakEven, learnFromComparableCampaignCohorts, campaignStrategyFingerprint } from '../lib/campaignStrategyReview';
+import { recommendCampaignReview, estimateIncentiveBreakEven, learnFromComparableCampaignCohorts, campaignStrategyFingerprint, buildCampaignInboxSnapshot, readCohortStrategyFingerprint } from '../lib/campaignStrategyReview';
 
 describe('campaign strategy review', () => {
   const review = (deliveredCount, returnedCustomers14d) =>
@@ -46,4 +46,14 @@ test('learning compares only the same frozen strategy and disjoint customer coho
   expect(learnFromComparableCampaignCohorts({ fingerprint, cohorts: [
     cohort('a'), cohort('b'),
   ] })).toMatchObject({ cohortCount: 2, contacted: 20, state: 'review_strategy' });
+});
+
+test('inbox snapshots freeze actual message and only homogeneous cohorts qualify', () => {
+  const campaign = { type: 'winback', messageTitle: 'Original', messageBody: 'Return', channels: ['in_app'] };
+  const first = buildCampaignInboxSnapshot(campaign);
+  const changed = buildCampaignInboxSnapshot({ ...campaign, messageBody: 'Changed' });
+  expect(first.body).toBe('Return');
+  expect(readCohortStrategyFingerprint([{ inboxPayload: first }, { inboxPayload: first }])).toBe(campaignStrategyFingerprint(campaign));
+  expect(readCohortStrategyFingerprint([{ inboxPayload: first }, { inboxPayload: changed }])).toBeUndefined();
+  expect(readCohortStrategyFingerprint([{ inboxPayload: first }, {}])).toBeUndefined();
 });
