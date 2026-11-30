@@ -70,3 +70,7 @@ Draft and paused campaigns are secondary operational inventory, not primary reco
 ## Second implementation slice
 
 Management recurring winback now permits a new contact after an effective recorded return and a fresh inactivity interval, instead of blocking the same campaign forever. It preserves annual/welcome dedupe behavior and does not enable an unapproved escalation. The legacy and batched recurring paths use the shared history guard. Bounded event history fails closed. Cross-campaign arbitration, continuous Smart Manager approvals and incentive fulfillment remain separate acceptance blockers; no claim of full stage 3/6 completion.
+
+## Third implementation slice
+
+The existing management immediate/scheduled/recurring/batched delivery and prepared Smart Manager dispatch consult one bounded contact-pressure check. It checks same-business recent campaign inbox logs plus accepted/ambiguous or unresolved Smart Manager push recipients, within the existing policy cooldown. This is a conservative first-eligible arbitration guard, not optimal campaign ranking. No changes to existing per-campaign annual/episode rules, approval, or schema. Historical overflow suppresses contact rather than guessing; future indexed history optimization remains necessary. A suppressed Smart Manager recipient becomes not_contactable; no delivery or outcome is claimed. Exact live concurrency and user-facing skip reasons remain acceptance gates.

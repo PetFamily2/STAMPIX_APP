@@ -26,10 +26,12 @@ import {
   getCurrentUserOrNull,
   requireActorHasBusinessCapability,
 } from './guards';
+import { hasConflictingCampaignContact } from './lib/campaignContactPolicy';
 import { recordCampaignRun } from './lib/campaignRuns';
 import { classifyCampaignState } from './lib/campaignState';
 import { assertExpectedUpdatedAt } from './lib/editConflicts';
 import { markSmartManagerDirty } from './lib/smartManagerDirty';
+import { loadActiveSmartManagerPolicy } from './lib/smartManagerPolicy';
 import { sendPushNotificationToUser } from './pushNotifications';
 import { isCanonicalRecommendationEventEffective } from './recommendations';
 
@@ -721,13 +723,21 @@ async function sendAutomationForCampaign(
   const estimate = await estimateAudienceForCampaign(ctx, campaign, now);
   if (!estimate) throw new Error('CAMPAIGN_CLIENT_UPDATE_REQUIRED');
   const campaignType = normalizeManagementType(campaign.type);
+  const policy = await loadActiveSmartManagerPolicy(ctx, now);
 
   let sentCount = 0;
   let skippedCount = 0;
 
   for (const userId of estimate.userIds) {
     if (
-      await hasAutomationHistory(ctx, campaign._id, userId, campaignType, now)
+      (await hasAutomationHistory(ctx, campaign._id, userId, campaignType, now)) ||
+      (await hasConflictingCampaignContact(ctx, {
+        businessId: campaign.businessId,
+        userId,
+        campaignId: campaign._id,
+        now,
+        cooldownDays: policy.config.recipientContactCooldownDays,
+      }))
     ) {
       skippedCount += 1;
       continue;
@@ -783,6 +793,7 @@ async function sendCampaignDeliveryOnce(
 }> {
   const estimate = await estimateAudienceForCampaign(ctx, campaign, now);
   if (!estimate) throw new Error('CAMPAIGN_CLIENT_UPDATE_REQUIRED');
+  const policy = await loadActiveSmartManagerPolicy(ctx, now);
   let sentCount = 0;
   let skippedCount = 0;
 
@@ -794,7 +805,13 @@ async function sendCampaignDeliveryOnce(
       )
       .first();
 
-    if (existing) {
+    if (existing || (await hasConflictingCampaignContact(ctx, {
+      businessId: campaign.businessId,
+      userId,
+      campaignId: campaign._id,
+      now,
+      cooldownDays: policy.config.recipientContactCooldownDays,
+    }))) {
       skippedCount += 1;
       continue;
     }
@@ -2049,6 +2066,7 @@ export const processManagementDeliveryBatch = internalMutation({
     });
     const type = normalizeManagementType(campaign.type);
     const rules = normalizeCampaignRules(type, campaign.rules);
+    const policy = await loadActiveSmartManagerPolicy(ctx, job.referenceNow);
     const next = { ...job };
     for (const membership of audience.page) {
       if (
@@ -2082,7 +2100,13 @@ export const processManagementDeliveryBatch = internalMutation({
                 q.eq('campaignId', campaign._id).eq('toUserId', user._id)
               )
               .first());
-      if (alreadySent) continue;
+      if (alreadySent || (await hasConflictingCampaignContact(ctx, {
+        businessId: campaign.businessId,
+        userId: user._id,
+        campaignId: campaign._id,
+        now: job.referenceNow,
+        cooldownDays: policy.config.recipientContactCooldownDays,
+      }))) continue;
       await ctx.db.insert('messageLog', {
         businessId: campaign.businessId,
         campaignId: campaign._id,

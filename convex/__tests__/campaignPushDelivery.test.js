@@ -1317,3 +1317,47 @@ test('recurring winback reopens only after a real return and a new inactivity ep
   await sweep(returnedAt + 36 * day);
   expect(ctx.db.rows('messageLog')).toHaveLength(2);
 });
+
+
+test('a recent contact from another campaign suppresses delivery but another business does not', async () => {
+  const now = Date.now();
+  for (const businessId of [BUSINESS_ID, 'another_business']) {
+    const tables = baseTables({ campaignChannels: ['in_app'] });
+    tables.messageLog.push({
+      _id: 'previous_contact',
+      businessId,
+      campaignId: 'different_campaign',
+      toUserId: CUSTOMER_ID,
+      channel: 'in_app',
+      status: 'sent',
+      createdAt: now - 1000,
+    });
+    const ctx = buildCtx(tables);
+    const result = await sendCampaignNow._handler(ctx, {
+      businessId: BUSINESS_ID,
+      campaignId: CAMPAIGN_ID,
+    });
+    expect(result.sentCount).toBe(businessId === BUSINESS_ID ? 0 : 1);
+    expect(result.skippedCount).toBe(businessId === BUSINESS_ID ? 1 : 0);
+  }
+});
+
+test('management delivery respects an unresolved Smart Manager claim', async () => {
+  const tables = baseTables({ campaignChannels: ['in_app'] });
+  tables.campaignRunRecipients = [{
+    _id: 'other_claim',
+    businessId: BUSINESS_ID,
+    userId: CUSTOMER_ID,
+    campaignId: 'other_campaign',
+    campaignRunId: 'other_run',
+    executionState: 'dispatching',
+    updatedAt: Date.now(),
+  }];
+  const ctx = buildCtx(tables);
+  const result = await sendCampaignNow._handler(ctx, {
+    businessId: BUSINESS_ID,
+    campaignId: CAMPAIGN_ID,
+  });
+  expect(result.sentCount).toBe(0);
+  expect(ctx.db.rows('messageLog')).toHaveLength(0);
+});

@@ -42,6 +42,10 @@ class FakeQuery {
         predicates.push((row) => row[field] === value);
         return q;
       },
+      gte: (field, value) => {
+        predicates.push((row) => row[field] >= value);
+        return q;
+      },
     };
     builder(q);
     return new FakeQuery(this.db, this.table, predicates, this.direction);
@@ -1418,4 +1422,23 @@ describe('Smart Manager provider boundary and closed semantics', () => {
     expect(result.errorMessage).toBe('expo_push_http_503');
     expect(result.failureKind).toBe('http_rejected');
   });
+});
+
+
+test('Smart Manager rechecks other campaign contact at dispatch time', async () => {
+  const fixture = makeFixture(['push']);
+  await start(fixture);
+  await fixture.db.insert('messageLog', {
+    businessId: fixture.run.businessId,
+    campaignId: 'other_campaign',
+    toUserId: fixture.recipients[0].userId,
+    channel: 'in_app',
+    status: 'sent',
+    createdAt: Date.now(),
+  });
+  const result = await claim(fixture);
+  expect(result.status).not.toBe('claimed');
+  const recipient = await fixture.db.get(fixture.recipients[0]._id);
+  expect(recipient.executionState).toBe('not_contactable');
+  expect((await fixture.db.get(fixture.run._id)).deliveryCounters.pushAcceptedCount).toBe(0);
 });
