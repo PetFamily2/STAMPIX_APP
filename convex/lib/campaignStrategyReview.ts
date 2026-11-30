@@ -30,8 +30,8 @@ export function recommendCampaignReview(input: {
 }
 
 // An owner-supplied planning assumption, never calculated revenue or ROI.
-// Every incremental visit needs to cover its own variable incentive cost;
-// if the offer costs as much as the contribution, no positive margin remains.
+// Break-even compares total assumed redemption cost with incremental
+// contribution before the incentive. It does not estimate incremental visits.
 export function estimateIncentiveBreakEven(input: {
   contributionPerIncrementalVisit: number;
   incentiveCostPerRedemption: number;

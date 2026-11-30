@@ -4,9 +4,11 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useBusinessWebUnsavedChanges } from '@/components/business-web/BusinessWebRouteContext';
 import { PwaButton } from '@/components/pwa-ui/PwaButton';
+import { PwaTextField } from '@/components/pwa-ui/PwaTextField';
 import { AppText as Text } from '@/components/ui/AppText';
 import { api } from '@/convex/_generated/api';
 import type { Id } from '@/convex/_generated/dataModel';
+import { estimateIncentiveBreakEven } from '@/convex/lib/campaignStrategyReview';
 import { useActiveBusiness } from '@/hooks/useActiveBusiness';
 import { BUSINESS_WEB_TOKENS as T } from '@/lib/design/businessWebTokens';
 import { entitlementErrorToHebrewMessage, getEntitlementError } from '@/lib/entitlements/errors';
@@ -44,6 +46,17 @@ export function WebCampaignQuickReview({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+  const [showEconomics, setShowEconomics] = useState(false);
+  const [margin, setMargin] = useState('');
+  const [benefitCost, setBenefitCost] = useState('');
+  const [redemptionCount, setRedemptionCount] = useState('');
+  const economics = margin.trim() && benefitCost.trim() && redemptionCount.trim()
+    ? estimateIncentiveBreakEven({
+        contributionPerIncrementalVisit: Number(margin),
+        incentiveCostPerRedemption: Number(benefitCost),
+        expectedRedemptions: Number(redemptionCount),
+      })
+    : null;
   const locked = useRef(false);
   const alive = useRef(true);
   const revision = draft?.updatedAt;
@@ -159,6 +172,32 @@ export function WebCampaignQuickReview({
               <Text style={styles.body}>אין עדיין מדידה מלאה ומאומתת לפנייה קודמת.</Text>
             )}
           </View>
+        ) : null}
+        {canActivate && draft.quickReviewEditable && draft.type === 'winback' ? (
+          <>
+            <PwaButton
+              label={showEconomics ? 'הסתרת בדיקת כדאיות' : 'בדיקת כדאיות הטבה (רשות)'}
+              variant="quiet"
+              onPress={() => setShowEconomics((value) => !value)}
+            />
+            {showEconomics ? (
+              <View style={styles.preview}>
+                <Text style={styles.label}>הערכת עלות לפני החלטה</Text>
+                <PwaTextField label="רווח גולמי מביקור נוסף לפני ההטבה (₪)" value={margin} onChangeText={setMargin} />
+                <PwaTextField label="עלות ההטבה למימוש (₪)" value={benefitCost} onChangeText={setBenefitCost} />
+                <PwaTextField label="מספר מימושים משוער" value={redemptionCount} onChangeText={setRedemptionCount} />
+                {economics ? (
+                  <>
+                    <Text style={styles.label}>עלות משוערת: {economics.totalCost.toLocaleString('he-IL', { maximumFractionDigits: 2 })} ₪</Text>
+                    <Text style={styles.body}>נדרשים לפחות {economics.incrementalVisits} ביקורים נוספים כדי לכסות עלות זו, לפי ההנחות שהזנתם.</Text>
+                  </>
+                ) : (
+                  <Text style={styles.body}>הזינו שלושה ערכים תקינים כדי לחשב נקודת איזון.</Text>
+                )}
+                <Text style={styles.body}>החישוב אינו תחזית מכירות או רווח בפועל. הנתונים אינם נשמרים ואינם משנים את הקמפיין או יוצרים הטבה.</Text>
+              </View>
+            ) : null}
+          </>
         ) : null}
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
         {allowActivation ? (
