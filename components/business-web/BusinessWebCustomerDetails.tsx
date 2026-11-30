@@ -1,11 +1,9 @@
 import { useQuery } from 'convex/react';
-import { type Href, useRouter } from 'expo-router';
 import { Component, type ReactNode } from 'react';
 import { Modal, ScrollView, StyleSheet, View } from 'react-native';
 import { BusinessWebProductOffers } from './BusinessWebProductOffers';
 import { BusinessWebDialog } from '@/components/business-web/BusinessWebDialog';
 import { LoyaltyCardClassic } from '@/components/loyalty/LoyaltyCardClassic';
-import { PwaButton } from '@/components/pwa-ui/PwaButton';
 import { AppText as Text } from '@/components/ui/AppText';
 import { normalizeStampShape } from '@/constants/stampOptions';
 import { api } from '@/convex/_generated/api';
@@ -46,9 +44,7 @@ export function BusinessWebCustomerDetails(props: Props) {
 function CustomerDetailsContent({
   businessId,
   customerUserId,
-  onClose,
 }: Props) {
-  const router = useRouter();
   const card = useQuery(api.customerCards.getBusinessCustomerCard, {
     businessId,
     customerUserId,
@@ -59,13 +55,6 @@ function CustomerDetailsContent({
     String(activeBusiness?.businessId) === String(businessId)
       ? activeBusiness
       : null;
-  const canAccessCampaigns = business?.capabilities?.access_campaigns === true;
-  const campaigns = useQuery(
-    api.campaigns.listManagementCampaignsByBusiness,
-    canAccessCampaigns && card?.summary.customerState === 'NEEDS_WINBACK'
-      ? { businessId, deferLargeStats: true }
-      : 'skip'
-  );
   if (card === undefined) {
     return (
       <Text style={styles.body} role="status">
@@ -80,17 +69,6 @@ function CustomerDetailsContent({
       </Text>
     );
   }
-  const existingWinback = (campaigns ?? []).filter(
-    (campaign) =>
-      campaign.type === 'winback' && campaign.lifecycle !== 'archived'
-  );
-  const directCampaign =
-    existingWinback.length === 1 && business?.capabilities?.edit_campaigns
-      ? existingWinback[0]
-      : null;
-  const canOpenWinback =
-    canAccessCampaigns &&
-    (directCampaign || business?.capabilities?.create_campaigns === true);
 
   return (
     <ScrollView
@@ -102,6 +80,7 @@ function CustomerDetailsContent({
         <Text accessibilityRole="header" style={styles.title}>
           {card.customer.name}
         </Text>
+        <Text style={styles.caption}>{webCustomerStateLabel(card.summary.customerState)}</Text>
         <Text style={styles.body}>
           ביקור אחרון:{' '}
           {new Date(card.summary.lastVisitAt).toLocaleDateString('he-IL')} ·{' '}
@@ -114,37 +93,6 @@ function CustomerDetailsContent({
           customerUserId={customerUserId}
         />
       ) : null}
-      <View style={styles.guidance}>
-        <Text style={styles.title}>
-          {webCustomerStateLabel(card.summary.customerState)}
-        </Text>
-        {card.summary.customerState === 'NEEDS_WINBACK' && canOpenWinback ? (
-          <PwaButton
-            label={
-              directCampaign ? 'פתיחת קמפיין החזרה' : 'קמפיין החזרת לקוחות'
-            }
-            disabled={campaigns === undefined}
-            onPress={() => {
-              onClose();
-              router.push({
-                pathname: '/business/campaign/[campaignId]',
-                params: {
-                  campaignId: directCampaign
-                    ? String(directCampaign.campaignId)
-                    : 'new',
-                  ...(directCampaign ? {} : { template: 'winback' }),
-                  businessId: String(businessId),
-                },
-              } as Href);
-            }}
-          />
-        ) : null}
-        {card.summary.customerState === 'NEEDS_WINBACK' && canOpenWinback ? (
-          <Text style={styles.caption}>
-            קמפיין לקבוצת לקוחות · שליחה רק לאחר אישור
-          </Text>
-        ) : null}
-      </View>
       <View style={styles.section}>
         <Text accessibilityRole="header" style={styles.title}>
           כרטיסיות הלקוח

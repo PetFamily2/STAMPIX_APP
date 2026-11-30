@@ -19,6 +19,7 @@ import { AppText as Text } from '@/components/ui/AppText';
 import { api } from '@/convex/_generated/api';
 import type { Id } from '@/convex/_generated/dataModel';
 import { Alert } from '@/lib/alert';
+import { useActiveBusiness } from '@/hooks/useActiveBusiness';
 import { track } from '@/lib/analytics';
 import { ANALYTICS_EVENTS } from '@/lib/analytics/events';
 import { isRecommendationResponseForActiveBusiness } from '@/lib/dashboardBusinessIntegrity';
@@ -127,6 +128,11 @@ function RecommendationBody({
   narrow: boolean;
 }) {
   const router = useRouter();
+  const { activeBusiness } = useActiveBusiness();
+  const canPrepareWinback =
+    String(activeBusiness?.businessId) === String(activeBusinessId) &&
+    activeBusiness?.capabilities?.access_campaigns === true &&
+    activeBusiness?.capabilities?.create_campaigns === true;
   const mountedRef = useRef(true);
   const inFlight = useRef(new Set<string>());
   const shownGuard = useRef(createRecommendationShownGuard());
@@ -290,7 +296,7 @@ function RecommendationBody({
           ) {
             throw new Error('STALE_RECOMMENDATION_GUIDE');
           }
-          const href = webHrefFromRecommendationTarget(target);
+          const href = webHrefFromRecommendationTarget(target, canPrepareWinback);
           if (!href) {
             throw new Error('UNSUPPORTED_WEB_DESTINATION');
           }
@@ -465,6 +471,7 @@ function RecommendationBody({
           onSnooze={snoozeRule}
           stored={stored.status === 'ready' ? stored.row : null}
           rule={rulePrimary}
+          canPrepareWinback={canPrepareWinback}
         />
       )}
     </View>
@@ -505,8 +512,10 @@ function RecommendationCopy({
   onSnooze,
   rule,
   stored,
+  canPrepareWinback,
 }: {
   alert?: boolean;
+  canPrepareWinback: boolean;
   busy: boolean;
   choice: WebDashboardRecommendationChoice;
   narrow: boolean;
@@ -516,12 +525,15 @@ function RecommendationCopy({
   stored: StoredRecommendation | null;
 }) {
   const title = choice.kind === 'rule' ? rule?.title : stored?.title;
-  const body = choice.kind === 'rule' ? rule?.reason : stored?.body;
+  const winback = choice.kind === 'rule' && rule?.stableId === 'retention.reengage_inactive' && canPrepareWinback;
+  const body = winback && rule?.count != null
+    ? `${rule.count} לקוחות לא ביקרו לאחרונה. כדאי להזמין אותם לחזור.`
+    : choice.kind === 'rule' ? rule?.reason : stored?.body;
   const recordLabel =
     choice.kind === 'rule'
       ? rule?.ctaLabel
       : stored?.primaryCta?.label || stored?.ctaLabel;
-  const visualLabel =
+  const visualLabel = winback ? 'הכנת קמפיין החזרה' :
     choice.kind === 'rule' && rule
       ? rule.action.type === 'open_customers_segment'
         ? recordLabel
@@ -565,7 +577,7 @@ function RecommendationCopy({
           <View style={[styles.actions, narrow ? styles.actionsNarrow : null]}>
             {visualLabel ? (
               <PwaButton
-                accessibilityLabel={recordLabel || visualLabel}
+                accessibilityLabel={visualLabel}
                 disabled={busy}
                 fullWidth={narrow}
                 label={visualLabel}

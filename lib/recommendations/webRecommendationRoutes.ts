@@ -17,8 +17,17 @@ const WEB_PATHS: Record<string, string> = {
 };
 
 export function webHrefFromRecommendationTarget(
-  target: RecommendationNavigationTarget
+  target: RecommendationNavigationTarget,
+  canPrepareWinback = false
 ): Href | null {
+  if (canPrepareWinback &&
+      target.pathname === '/(authenticated)/(business)/customers' &&
+      target.params.filter === 'at_risk' && target.params.businessId) {
+    return {
+      pathname: '/business/campaign/[campaignId]',
+      params: { campaignId: 'new', template: 'winback', businessId: target.params.businessId },
+    } as Href;
+  }
   const pathname = WEB_PATHS[target.pathname];
   if (!pathname) {
     return null;

@@ -61,6 +61,7 @@ export function WebCampaignQuickReview({
   const [busy, setBusy] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [showEconomics, setShowEconomics] = useState(false);
+  const [showResults, setShowResults] = useState(false);
   const [offerEnabled, setOfferEnabled] = useState(false);
   const [offerLimit, setOfferLimit] = useState('');
   const [offerBudget, setOfferBudget] = useState('');
@@ -229,20 +230,19 @@ export function WebCampaignQuickReview({
 
   return (
     <View style={styles.page}>
-      <Text style={styles.title}>בדיקה והפעלה</Text>
+      <Text style={styles.title}>{draft.type === 'winback' ? 'החזרת לקוחות' : 'אישור קמפיין'}</Text>
       <View style={styles.card}>
-        <Text style={styles.title}>{draft.messageTitle}</Text>
         <Text style={styles.body}>
           {draft.automationEnabled
-            ? 'קמפיין מתמשך פעיל'
-            : 'טרם הופעל במסלול מתמשך'}
+            ? 'פעיל · שליחה מתמשכת'
+            : 'ממתין לאישור'}
         </Text>
         <Text style={styles.label}>למי?</Text>
         <Text style={styles.body}>{audience}</Text>
         <Text style={styles.body}>
           {currentStats
-            ? `קהל מתאים כעת: ${currentStats.total} (לפני סינון פניות קודמות)`
-            : 'אומדן קהל עדיין אינו זמין'}
+            ? `${currentStats.total} לקוחות מתאימים (לפני סינון פניות קודמות)`
+            : 'מחשבים קהל…'}
         </Text>
         <Text style={styles.label}>מה יישלח?</Text>
         <View style={styles.preview}>
@@ -251,15 +251,17 @@ export function WebCampaignQuickReview({
         </View>
         {isRecurringType ? (
           <Text style={styles.body}>
-            לאחר אישור, המערכת תבדוק התאמה באופן מתמשך. נבדקות הסכמה לקבלת
-            הודעות, פניות קודמות ומכסת המנוי. אפשר להשהות את הקמפיין בהגדרות.
+            שליחה אוטומטית למתאימים בלבד, בכפוף להסכמה. ניתן להשהות בכל עת.
           </Text>
         ) : (
           <Text style={styles.body}>
             קמפיין חד־פעמי או מתוזמן. ניתן לבחור מועד שליחה במסך ההגדרות.
           </Text>
         )}
-        {canViewCustomers ? (
+        {canViewCustomers && reviewEvidence ? (
+          <PwaButton variant="quiet" label={showResults ? 'הסתרת תוצאות' : 'תוצאות קמפיין'} onPress={() => setShowResults(!showResults)} />
+        ) : null}
+        {canViewCustomers && showResults && reviewEvidence ? (
           <View style={styles.preview}>
             <Text style={styles.label}>תוצאות ומסקנה מהפנייה הקודמת</Text>
             {reviewEvidence ? (
@@ -393,8 +395,7 @@ export function WebCampaignQuickReview({
             {offerEnabled ? (
               <>
                 <Text style={styles.body}>
-                  אחרי לפחות 14 ימים ללא ביקור, תישלח הטבה אישית בתוקף ל־14
-                  ימים.
+                  אחרי 14 ימים לפחות ללא חזרה: הטבה אישית ל־14 יום.
                 </Text>
                 <PwaTextField
                   label="שם המוצר להטבה (רשות)"
@@ -504,7 +505,7 @@ export function WebCampaignQuickReview({
               </Text>
             ) : null}
             <PwaButton
-              label={confirmed ? 'אישור והפעלה מתמשכת' : 'הפעלת קמפיין מתמשך'}
+              label={confirmed ? 'אישור והפעלה' : 'הפעלה מתמשכת'}
               loading={busy}
               disabled={
                 busy || (offerEnabled && (!canApproveOffer || !validOffer))
@@ -523,7 +524,7 @@ export function WebCampaignQuickReview({
         ) : null}
         {draft.quickReviewEditable ? (
           <PwaButton
-            label="עריכת הגדרות"
+            label="הגדרות נוספות"
             variant="secondary"
             disabled={busy}
             onPress={advanced}
@@ -547,8 +548,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: T.colors.border,
     borderRadius: T.radii.lg,
-    padding: 16,
-    gap: 12,
+    padding: 12,
+    gap: 8,
   },
   title: {
     ...rtlBaseText,

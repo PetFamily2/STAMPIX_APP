@@ -1,10 +1,12 @@
 import { useQuery } from 'convex/react';
-import { useLocalSearchParams } from 'expo-router';
+import { type Href, useLocalSearchParams, useRouter } from 'expo-router';
 import { Search, Users } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { BusinessWebAnalytics } from '@/components/business-web/BusinessWebAnalytics';
+import { PwaButton } from '@/components/pwa-ui/PwaButton';
+import { useActiveBusiness } from '@/hooks/useActiveBusiness';
 import { BusinessWebCustomerDetails } from '@/components/business-web/BusinessWebCustomerDetails';
 import { AppText as Text } from '@/components/ui/AppText';
 import { api } from '@/convex/_generated/api';
@@ -46,6 +48,13 @@ export function BusinessWebCustomers({
 }: {
   activeBusinessId: Id<'businesses'>;
 }) {
+  const router = useRouter();
+  const { activeBusiness } = useActiveBusiness();
+  const canPrepareWinback = String(activeBusiness?.businessId) === String(activeBusinessId) &&
+    activeBusiness?.capabilities?.access_campaigns === true &&
+    activeBusiness?.capabilities?.create_campaigns === true;
+  const [showAnalytics, setShowAnalytics] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
   const data = useQuery(api.customerCards.listBusinessCustomersBase, {
     businessId: activeBusinessId,
   });
@@ -88,48 +97,44 @@ export function BusinessWebCustomers({
     { state: 'NEEDS_NURTURE', label: 'לחיזוק הקשר' },
     { state: 'NEEDS_WINBACK', label: 'להחזרה' },
   ];
+  const atRisk = customers.filter((customer) => customer.customerState === 'NEEDS_WINBACK').length;
+  const filterIsRisk = stateFilter === 'NEEDS_WINBACK' || (stateFilter === undefined && routeFilter === 'at_risk');
   return (
     <View style={styles.page}>
       <View style={styles.header}>
         <Text style={styles.pageTitle}>לקוחות</Text>
-        <Text style={styles.pageSubtitle}>
-          לקוחות, פעילות והתקדמות במועדון.
-        </Text>
+        <Text style={styles.pageSubtitle}>{data === undefined ? 'טוענים לקוחות…' : `${customers.length} לקוחות במועדון`}</Text>
       </View>
-
-      <Text style={styles.customerMeta}>מצב הלקוחות · לחצו לסינון הרשימה</Text>
-      <View style={styles.summaryRow}>
-        {segments.map(({ state, label }) => {
-          const selected =
-            stateFilter === undefined
-              ? state === null && routeFilter === null
+      {atRisk > 0 ? (
+        <View style={styles.taskCard}>
+          <Text style={styles.customerName}>{atRisk} לקוחות להחזרה</Text>
+          {canPrepareWinback ? (
+            <PwaButton label="הכנת קמפיין החזרה" onPress={() => router.push({
+              pathname: '/business/campaign/[campaignId]',
+              params: { campaignId: 'new', template: 'winback', businessId: String(activeBusinessId) },
+            } as Href)} />
+          ) : null}
+          <PwaButton variant="quiet" label={filterIsRisk ? 'כל הלקוחות' : 'לקוחות להחזרה'} onPress={() => setStateFilter(filterIsRisk ? null : 'NEEDS_WINBACK')} />
+        </View>
+      ) : null}
+      <PwaButton variant="quiet" label={showFilters ? 'הסתרת סינון' : 'סינון לפי מצב'} onPress={() => setShowFilters(!showFilters)} />
+      {showFilters ? (
+        <View style={styles.summaryRow}>
+          {segments.map(({ state, label }) => {
+            const selected = stateFilter === undefined
+              ? (routeFilter === 'at_risk' ? state === 'NEEDS_WINBACK' : state === null && routeFilter === null)
               : stateFilter === state;
-          const count =
-            state === null
-              ? customers.length
-              : customers.filter((customer) => customer.customerState === state)
-                  .length;
-          return (
-            <Pressable
-              key={state ?? 'all'}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              accessibilityLabel={label}
-              onPress={() => setStateFilter(state)}
-              style={[
-                styles.summaryCard,
-                selected ? styles.summarySelected : null,
-              ]}
-            >
-              <Text style={styles.summaryLabel}>{label}</Text>
-              <Text style={styles.summaryValue}>
-                {data === undefined ? '—' : count}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      <BusinessWebAnalytics activeBusinessId={activeBusinessId} />
+            const count = state === null ? customers.length : customers.filter((customer) => customer.customerState === state).length;
+            return (
+              <Pressable key={state ?? 'all'} accessibilityRole="button" accessibilityState={{ selected }}
+                onPress={() => setStateFilter(state)}
+                style={[styles.summaryCard, selected ? styles.summarySelected : null]}>
+                <Text style={styles.summaryLabel}>{label} · {data === undefined ? '—' : count}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
       <View style={styles.panel}>
         <View nativeID="business-customer-search" style={styles.searchWrap}>
           <Search color={TOKENS.colors.textMuted} size={18} />
@@ -234,9 +239,7 @@ export function BusinessWebCustomers({
                         style={[styles.progressFill, { width: `${progress}%` }]}
                       />
                     </View>
-                    <Text style={styles.openCustomer}>
-                      כרטיסיות ופעילות ←
-                    </Text>
+                    <Text style={styles.openCustomer}>פרטי לקוח ←</Text>
                   </View>
                 </Pressable>
               );
@@ -244,6 +247,8 @@ export function BusinessWebCustomers({
           </View>
         )}
       </View>
+      <PwaButton variant="secondary" label={showAnalytics ? 'הסתרת נתוני פעילות' : 'נתוני פעילות וסטטיסטיקה'} onPress={() => setShowAnalytics(!showAnalytics)} />
+      {showAnalytics ? <BusinessWebAnalytics activeBusinessId={activeBusinessId} /> : null}
       {selectedCustomerId ? (
         <BusinessWebCustomerDetails
           key={`${String(activeBusinessId)}-${selectedCustomerId}`}
@@ -257,7 +262,8 @@ export function BusinessWebCustomers({
 }
 
 const styles = StyleSheet.create({
-  page: { width: '100%', maxWidth: 980, alignSelf: 'center', gap: 16 },
+  page: { width: '100%', maxWidth: 980, alignSelf: 'center', gap: 10 },
+  taskCard: { backgroundColor: TOKENS.colors.elevatedSurface, borderColor: TOKENS.colors.border, borderWidth: 1, borderRadius: TOKENS.radii.md, padding: 12, gap: 6 },
   header: { gap: 4 },
   pageTitle: {
     ...TOKENS.typography.pageTitle,
@@ -337,7 +343,7 @@ const styles = StyleSheet.create({
     flexDirection: flexDirection.row,
     alignItems: rtlAlign.end,
     gap: TOKENS.space.md,
-    paddingVertical: TOKENS.space.lg,
+    paddingVertical: TOKENS.space.sm,
     borderBottomWidth: 1,
     borderBottomColor: TOKENS.colors.border,
   },
