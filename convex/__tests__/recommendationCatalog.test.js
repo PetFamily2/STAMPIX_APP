@@ -272,8 +272,40 @@ describe('deterministic business recommendation catalog', () => {
 
     const result = buildBusinessRecommendationCatalog(input);
 
-    expect(result.primary?.stableId).toBe('campaign.resume_paused');
+    expect(result.primary).toBeNull();
+    expect(result.secondary[0]?.stableId).toBe('campaign.resume_paused');
     expect(visibleIds(result)).not.toContain('campaign.publish_draft');
+  });
+
+  test('drafts never outrank an observed retention opportunity or create a primary on their own', () => {
+    const input = baseInput();
+    Object.assign(input.facts.campaigns.value, {
+      totalNonarchivedCampaigns: 8,
+      draftCount: 8,
+      completedCount: 0,
+      firstDraftCampaignId: 'draft_1',
+    });
+    expect(buildBusinessRecommendationCatalog(input).primary).toBeNull();
+    input.facts.customerLifecycleSegments.inactive = known({
+      count: 6,
+      evidenceFingerprint: 'inactive_6',
+    });
+    const result = buildBusinessRecommendationCatalog(input);
+    expect(result.primary?.stableId).toBe('retention.reengage_inactive');
+    expect(result.primary?.count).toBe(6);
+    expect(result.primary?.action.segment).toBe('at_risk');
+    expect(result.secondary.some((item) => item.stableId === 'campaign.publish_draft')).toBe(true);
+  });
+
+  test('a real near-reward opportunity can be the primary without a retention opportunity', () => {
+    const input = baseInput();
+    input.facts.customerLifecycleSegments.nearReward = known({
+      count: 4,
+      evidenceFingerprint: 'near_4',
+    });
+    const result = buildBusinessRecommendationCatalog(input);
+    expect(result.primary?.stableId).toBe('growth.near_reward');
+    expect(result.primary?.action.segment).toBe('near_reward');
   });
 
   test('scheduled work within seven days emits only a secondary scheduled item', () => {

@@ -6,6 +6,7 @@ import { requireActorIsActiveStaffForBusiness } from './guards';
 import {
   isQualifyingSmartManagerReturnEvent,
   markSmartManagerOutcomeDirty,
+  assessSmartManagerReturnEvidence,
   normalizeSmartManagerOutcomeCounters,
   SMART_MANAGER_BINDING_VALIDATION_LIMIT,
   SMART_MANAGER_OUTCOME_CLEANUP_BATCH_SIZE,
@@ -427,6 +428,7 @@ async function buildRunResultSummary(ctx: any, run: Doc<'campaignRuns'>) {
     expiredOutcomeWindowCount: outcomeCounters.windowExpiredCount,
     supersededOutcomeWindowCount: outcomeCounters.supersededCount,
     notEligibleOutcomeCount: outcomeCounters.notEligibleCount,
+    returnEvidence: assessSmartManagerReturnEvidence(outcomeCounters),
   };
 }
 

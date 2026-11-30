@@ -523,7 +523,9 @@ function RecommendationCopy({
       : stored?.primaryCta?.label || stored?.ctaLabel;
   const visualLabel =
     choice.kind === 'rule' && rule
-      ? getRecommendationVisualCtaLabel(rule.action)
+      ? rule.action.type === 'open_customers_segment'
+        ? recordLabel
+        : getRecommendationVisualCtaLabel(rule.action)
       : recordLabel;
   return (
     <>

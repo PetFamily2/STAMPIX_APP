@@ -1,0 +1,68 @@
+# Smart Manager — adaptive campaign lifecycle / integrated acceptance contract
+
+Approved product direction: 30 November 2026. One coherent release, not an independent AI or campaign engine. This document is a product/engineering acceptance contract, not evidence of completed functionality. All proposed thresholds are initial review defaults and must be configurable, validated and versioned. No automatic sending beyond explicit approval.
+
+## Source map at f50618e
+
+- `convex/lib/recommendationCatalog.ts`: deterministic current recommendations; draft/paused status was treated as a primary recommendation. `convex/recommendations.ts`: observed business/customer facts and lifecycle state, first draft selected by recency.
+- `convex/aiRecommendations.ts`: current AI/fixed recommendation states (activity drop, no welcome, missed second visit, inactive/near reward, outcomes, program structure); not a license to invent targeting or benefits.
+- `convex/smartManager.ts`, `convex/lib/smartManagerAuthority.ts`: canonical snapshots, bounded reads, parity and currentness. Preserve one authoritative selection, no extra AI engine.
+- `convex/smartManagerActions.ts`, `convex/smartManagerExecution.ts`: prepared winback, explicit approval, frozen audience evidence, currently send_now. Do not reuse a single-use approval for unbounded future runs.
+- `convex/campaigns.ts`: manual, scheduled and recurring management campaign delivery, batched recipient matching; current recurring dedupe is per campaign/run policy. Cross-campaign arbitration requires verification/extension.
+- `convex/lib/smartManagerPolicy.ts`: versioned defaults, 14-day recipient and equivalent-action cooldown, 24-hour campaign spacing, permitted send window, 14-day outcome window. Do not silently change active policy.
+- `convex/lib/smartManagerOutcomes.ts`, `convex/smartManagerOutcomes.ts`: scoped outcome bindings, last-touch, reversals, closed windows. Observed return is not proven causation.
+- `lib/campaigns/campaignWizard.ts`: visible goals promo, winback, welcome, birthday, anniversary, referral (promo); schema additionally has second_visit, finish_card, vip_retention, join_anniversary, general/time/product promo, ai_marketing/ai_retention/retention_action. Schema presence is not working functionality.
+- `components/business-web/WebWinbackCampaignSetup.web.tsx`: offer is message text, explicitly not a stamp grant or entitlement. No promised benefit unless enforceable and approved.
+
+## Opportunity matrix (proposed product rules)
+
+| Need / signal | Campaign | Mode | Entry | Exit / success | Follow-up / safety |
+|---|---|---|---|---|---|
+| New member | welcome | continuous | newly joined, consent | one welcome per membership/episode, first visit | no repeat welcome from overlapping rolling windows |
+| No second visit | second_visit | continuous | one qualifying visit, overdue against business cadence | second valid visit | ordinary reminder then assess incentive |
+| Frequency falling | lifecycle / winback | continuous | own cadence or segment threshold exceeded | qualifying return, recovered cadence | wait until outcome matures; avoid duplicate winback |
+| Inactive | winback | continuous | inactive threshold + allowed contact | valid visit after contact | stage 1 message, stage 2 approved extra stamp/benefit, pause after limited failed attempts |
+| Close to reward | finish_card | continuous | existing card progress threshold | card completed | remind of existing benefit, no invented offer |
+| Reward ready | finish_card / redemption reminder | continuous | actual redeemable reward unused | redeemed / expired / program no longer valid | suppress duplicate, accurate reward terms |
+| After redemption | second_visit / restart | continuous | qualifying redemption, applicable new cycle | next visit / new stamp | no new benefit without approved rules |
+| High-value members | vip_retention | continuous | defined repeat-visit segment, current consent | retained cadence | compare cost and contact pressure; not income inference |
+| Birthday | birthday | annual trigger | valid user-provided date, consent | one per year | no repeat, no age inference |
+| Wedding anniversary | anniversary | annual trigger | optional supplied date | one per year | opt-in only |
+| Membership anniversary | join_anniversary | annual trigger | elapsed membership year | one per year | verify distinct membership anniversary |
+| Acquisition | referral | continuous | existing referral program enabled | verified qualifying referral | use referral entitlement ledger, no invented reward |
+| Weak hour/day | time_based_promo | recurring calendar | sufficient historical business-local time slots | compare visits in matching slots | account for closure, seasonality, time zone, offer validity |
+| Product launch | product_promo | one-time/scheduled | owner-selected item and actual offer | completed delivery, qualifying redemption if recorded | no product-sales claims without transaction data |
+| General event / holiday | general_promo / promo | one-time/scheduled | explicit event and valid dates | completed run | avoid generic spam |
+| Abnormal activity drop | winback or targeted promo | review then approved campaign | enough comparable historical visits; exclude closures | activity recovery vs comparable window | don't attribute recovery to send without control |
+| Program friction | program review | review only | reliable completion/redeem pattern | owner approves correct program change | preserve existing member terms |
+| No verified need / poor data | none | no send | stale/unknown/small evidence | new evidence | no manufactured recommendation |
+
+## One decision loop
+
+1. Existing authoritative snapshot evaluates all feasible opportunities (not campaign draft count). Normalize business cadence using observed data; fall back to owner-approved thresholds when sparse. Preserve subscription/setup blockers and permission-scoped data.
+2. Rank actionable opportunities with eligible unique recipient count, magnitude of observed need, time sensitivity, prior comparable results, overlap, marginal cost and confidence. Do not rank by recency alone, fabricated probabilities or missing economics. Explain the winning reason and evidence window. Operational inventory is secondary; show none if no actionable need. Never label estimates as actual recipients.
+3. Bind the exact existing eligible campaign or prepare a draft only where no equivalent is active. Today: one recommendation with why now, audience and next action. Compact review: actual content, recipient estimate, cadence, stop rules, real offer, approval. Advanced settings optional. Do not send on opening.
+4. Approve continuous policy (version, business, audience rules, channel, limits, cost ceiling, schedule, offer configuration and expiry); recompute eligibility at each run; fail closed on policy/role/subscription/consent mismatch. Existing campaign scheduler and worker must share one arbiter with Smart Manager. No unbounded new jobs/parallel send path.
+5. For each contact: stable idempotency key, atomic eligibility/claim, business-local time and cooldown, dedupe by user/business across channels/campaigns, exclude users already returned, consent withdrawn, invalid card or revoked offer. Higher-value action wins only within approved constraints. Protect retries, reversals and overlapping windows.
+6. Measure contact evidence and unique qualifying outcomes after defined window; open = pending, superseded and ineligible excluded from comparable denominator. Do not call push accepted an opened message. Use comparable cohorts, sample floor (initial proposal 20 closed observations; not statistical significance), holdouts when feasible. No escalation on insufficient evidence.
+7. For each business and versioned strategy, use mature comparable cohorts; keep effective recurring campaigns, propose change when evidence supports it; owner confirms changed offer/rules/cost. Never resend the same offer to a returned customer. A limited escalation path can propose message -> extra stamp -> actual benefit -> stop/cooldown, not automatically increase incentive. Explicitly track outcome after each stage.
+8. Economic decision: optional actual offer cost, realized redemptions, and observed transaction margin where available. Without financial data, show only observed returns, estimated cost with owner-entered assumptions, and uncertainty; no ROI claims. Compare incremental margin only with appropriate control evidence. Never promise unsupported products, discounts or multiplier grants. Enforce actual benefit via existing ledger/scanner if supported, otherwise gate as unavailable.
+
+## Acceptance gates for the integrated release
+
+| Stage | Required deliverable and proof |
+|---|---|
+| 1 | Every row mapped to actual API, eligibility, current coverage, trigger/stop and tests; unsupported features marked unavailable. |
+| 2 | One real need wins over unrelated drafts, relevant existing campaign selected, empty/unknown and stale scope fail closed, precise action label. |
+| 3 | Continuous approval binds limits, schedule, version and business, re-evaluates new eligible customers, no repeated welcome. Owner can pause/change; no action on open. |
+| 4 | Closed window metrics, comparable cohort guard, reversal/overlap, honest insufficient evidence, reviewed improvement recommendation. |
+| 5 | Only real enforceable owner-authorized rewards, explicit limit/expiry, exactly-once grant/redeem, cancellation and rollback tested. |
+| 6 | Atomic cross-campaign arbitration, consent and quota, overlap/cooldown, two simultaneous schedulers, retry/dedupe, no duplicate push/in-app. |
+| 7 | Per-business learning with bounded retention and no cross-business leakage, new/sparse businesses fallback, no invented performance. |
+| 8 | Optional verified financial inputs, margin and redeemed cost, uncertainty, no fake revenue or causality, no auto escalation. |
+
+Required: regression suite, exact CI, bounded isolated Convex acceptance, rendered 320–430px RTL and live DEV end-to-end. No Production/LIVE. No fake data in existing DEV. Do not mark stages complete solely because a schema, helper, document or static test exists.
+
+## First implementation slice
+
+Draft and paused campaigns are secondary operational inventory, not primary recommendations based only on lifecycle. Actual inactive and near-reward opportunities may appear as primary with specific action copy. Existing winback results expose a closed-window evidence assessment; it is descriptive and does not yet drive automatic follow-up. This slice is not completion of continuous optimization, real incentives, shared arbitration, personal learning or economic ranking.

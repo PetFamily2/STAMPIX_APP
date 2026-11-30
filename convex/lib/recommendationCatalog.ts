@@ -613,13 +613,14 @@ export function buildBusinessRecommendationCatalog(
         stableId: 'campaign.resume_paused',
         category: 'operational',
         priority: 2,
-        title: 'יש מבצע מושהה',
-        reason: 'אפשר לבדוק אותו ולהפעיל מחדש.',
-        ctaLabel: 'לפתיחת המבצע',
+        title: 'קמפיין מושהה',
+        reason: 'אפשר לעיין בקמפיין. השהיה לבדה אינה מעידה שצריך להפעיל אותו מחדש.',
+        ctaLabel: 'בדיקת קמפיין',
         action: { type: 'open_campaign', campaignId },
         entityId: campaignId,
         count: safeCount(campaigns.value.pausedCount),
         tone: 'operational',
+        secondaryOnly: true,
         ...evidence(
           'campaign.resume_paused',
           campaigns.observedAt,
@@ -640,16 +641,17 @@ export function buildBusinessRecommendationCatalog(
         stableId: 'campaign.publish_draft',
         category: 'operational',
         priority: 2,
-        title: 'מבצע ממתין לפרסום',
+        title: 'טיוטות קמפיינים',
         reason:
           draftCount === 1
-            ? 'יש טיוטה שממתינה להפעלה.'
-            : `יש ${draftCount} טיוטות שממתינות להפעלה.`,
-        ctaLabel: 'לפתיחת המבצע',
+            ? 'נשמרה טיוטה. יש לבדוק את מטרתה לפני הפעלה.'
+            : `נשמרו ${draftCount} טיוטות. קיומן אינו סיבה להפעיל קמפיין.`,
+        ctaLabel: 'בדיקת טיוטה',
         action: { type: 'open_campaign', campaignId },
         entityId: campaignId,
         count: draftCount,
         tone: 'operational',
+        secondaryOnly: true,
         ...evidence(
           'campaign.publish_draft',
           campaigns.observedAt,
@@ -699,9 +701,12 @@ export function buildBusinessRecommendationCatalog(
         stableId: 'retention.reengage_inactive',
         category: 'retention',
         priority: 2,
-        title: 'יש לקוחות שכדאי להזמין שוב',
-        reason: `${count} לקוחות לא ביקרו לאחרונה.`,
-        ctaLabel: 'לצפייה בלקוחות',
+        title: 'החזרת לקוחות שלא ביקרו',
+        reason:
+          count === 1
+            ? 'לקוח אחד חרג מסף חוסר הפעילות של העסק. כדאי לבדוק אם אפשר לעודד ביקור נוסף.'
+            : `${count} לקוחות חרגו מסף חוסר הפעילות של העסק. כדאי לבדוק אם אפשר לעודד ביקור נוסף.`,
+        ctaLabel: 'בדיקת לקוחות להחזרה',
         action: {
           type: 'open_customers_segment',
           segment: 'at_risk',
@@ -730,15 +735,17 @@ export function buildBusinessRecommendationCatalog(
         category: 'growth',
         priority: 3,
         title: 'לקוחות קרובים להטבה',
-        reason: `${count} לקוחות קרובים להשלמת הכרטיסייה.`,
-        ctaLabel: 'לצפייה בלקוחות',
+        reason:
+          count === 1
+            ? 'לקוח אחד קרוב להשלמת הכרטיסייה. כדאי לבדוק אפשרות לתזכורת על ההטבה הקיימת.'
+            : `${count} לקוחות קרובים להשלמת הכרטיסייה. כדאי לבדוק אפשרות לתזכורת על ההטבה הקיימת.`,
+        ctaLabel: 'בדיקת לקוחות קרובים להטבה',
         action: {
           type: 'open_customers_segment',
           segment: 'near_reward',
         },
         count,
         tone: 'growth',
-        secondaryOnly: true,
         ...evidence(
           'growth.near_reward',
           nearReward.observedAt,
