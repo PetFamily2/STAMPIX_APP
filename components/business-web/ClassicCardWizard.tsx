@@ -232,6 +232,9 @@ export function ClassicCardWizard() {
               >
                 <Text
                   className={`text-sm font-bold ${selected ? 'text-white' : 'text-[#44403C]'}`}
+                  style={
+                    Platform.OS === 'web' ? { fontFamily: 'Heebo' } : undefined
+                  }
                 >
                   {item.id}. {item.label}
                 </Text>

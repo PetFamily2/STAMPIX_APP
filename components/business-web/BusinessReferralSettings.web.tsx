@@ -1148,11 +1148,13 @@ const webStyles = StyleSheet.create({
   pageTitle: {
     ...WEB.typography.pageTitle,
     color: WEB.colors.textPrimary,
+    fontFamily: 'Heebo',
     textAlign: 'right',
   },
   description: {
     ...WEB.typography.body,
     color: WEB.colors.textSecondary,
+    fontFamily: 'Heebo',
     textAlign: 'right',
   },
   tabRow: {
@@ -1172,7 +1174,11 @@ const webStyles = StyleSheet.create({
     borderRadius: 8,
   },
   tabButtonActive: { backgroundColor: WEB.colors.primarySubtle },
-  tabButtonText: { ...WEB.typography.label, color: WEB.colors.textSecondary },
+  tabButtonText: {
+    ...WEB.typography.label,
+    color: WEB.colors.textSecondary,
+    fontFamily: 'Heebo',
+  },
   tabButtonTextActive: { color: WEB.colors.primary },
   card: {
     borderRadius: 16,
@@ -1220,6 +1226,7 @@ const webStyles = StyleSheet.create({
   segmentText: {
     ...WEB.typography.label,
     color: WEB.colors.textPrimary,
+    fontFamily: 'Heebo',
     textAlign: 'center',
   },
   input: {
@@ -1227,6 +1234,7 @@ const webStyles = StyleSheet.create({
     minHeight: 48,
     borderColor: WEB.colors.borderStrong,
     backgroundColor: WEB.colors.elevatedSurface,
+    fontFamily: 'Heebo',
     fontSize: 14,
   },
   primaryButton: {
@@ -1237,6 +1245,7 @@ const webStyles = StyleSheet.create({
   },
   primaryButtonText: {
     ...WEB.typography.body,
+    fontFamily: 'Heebo',
     fontWeight: '600',
     color: '#FFFFFF',
     textAlign: 'center',

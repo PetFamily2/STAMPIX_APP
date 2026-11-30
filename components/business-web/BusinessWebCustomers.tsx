@@ -326,6 +326,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     minHeight: TOKENS.control.height,
+    fontFamily: 'Heebo',
     fontSize: 16,
     color: TOKENS.colors.textPrimary,
     textAlign: 'right',

@@ -14,7 +14,7 @@ export default function BusinessWebQr() {
     <View style={{ padding: 24, alignItems: 'center', gap: 20 }}>
       <Text
         accessibilityRole="header"
-        style={{ fontSize: 24, textAlign: 'right' }}
+        style={{ fontFamily: 'Heebo', fontSize: 24, textAlign: 'right' }}
       >
         קוד הצטרפות לעסק
       </Text>
@@ -23,12 +23,17 @@ export default function BusinessWebQr() {
           <View accessible={true} accessibilityLabel="קוד QR להצטרפות לעסק">
             <QRCode value={url} size={220} />
           </View>
-          <Text selectable={true} style={{ textAlign: 'right' }}>
+          <Text
+            selectable={true}
+            style={{ fontFamily: 'Heebo', textAlign: 'right' }}
+          >
             {url}
           </Text>
         </>
       ) : (
-        <Text>קוד ההצטרפות אינו זמין כרגע.</Text>
+        <Text style={{ fontFamily: 'Heebo' }}>
+          קוד ההצטרפות אינו זמין כרגע.
+        </Text>
       )}
     </View>
   );

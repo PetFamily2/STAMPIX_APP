@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -137,6 +138,7 @@ export default function AcceptInviteScreen() {
                 fontSize: 24,
                 fontWeight: '700',
                 color: '#111827',
+                ...(Platform.OS === 'web' ? { fontFamily: 'Heebo' } : null),
                 textAlign: 'right',
               }}
             />
@@ -147,17 +149,30 @@ export default function AcceptInviteScreen() {
           {isLink ? (
             <View className="mt-6 rounded-2xl border border-zinc-200 bg-white p-4">
               <Text
+                style={
+                  Platform.OS === 'web' ? { fontFamily: 'Heebo' } : undefined
+                }
                 className={`text-base font-semibold text-gray-900 ${tw.textStart}`}
               >
                 {requested ? 'הבקשה ממתינה לאישור' : 'הזמנה להצטרף לצוות'}
               </Text>
-              <Text className={`mt-2 text-sm text-gray-600 ${tw.textStart}`}>
+              <Text
+                style={
+                  Platform.OS === 'web' ? { fontFamily: 'Heebo' } : undefined
+                }
+                className={`mt-2 text-sm text-gray-600 ${tw.textStart}`}
+              >
                 {requested
                   ? 'לאחר אישור בעל העסק תוכלו להיכנס לעסק.'
                   : 'אשרו בקשת הצטרפות עם החשבון המחובר.'}
               </Text>
               {error ? (
-                <Text className={`mt-2 text-sm text-rose-600 ${tw.textStart}`}>
+                <Text
+                  style={
+                    Platform.OS === 'web' ? { fontFamily: 'Heebo' } : undefined
+                  }
+                  className={`mt-2 text-sm text-rose-600 ${tw.textStart}`}
+                >
                   {error}
                 </Text>
               ) : null}
@@ -174,11 +189,19 @@ export default function AcceptInviteScreen() {
           {showPendingInviteCard && (
             <View className="mt-6 rounded-2xl border border-blue-200 bg-blue-50 p-4">
               <Text
+                style={
+                  Platform.OS === 'web' ? { fontFamily: 'Heebo' } : undefined
+                }
                 className={`text-xs font-semibold text-blue-800 ${tw.textStart}`}
               >
                 {TEXT.pendingInviteTitle}
               </Text>
-              <Text className={`text-sm text-blue-700 mt-1 ${tw.textStart}`}>
+              <Text
+                style={
+                  Platform.OS === 'web' ? { fontFamily: 'Heebo' } : undefined
+                }
+                className={`text-sm text-blue-700 mt-1 ${tw.textStart}`}
+              >
                 {TEXT.pendingInviteSubtitle} {pendingInvites[0].businessName}
               </Text>
               <Pressable
@@ -215,14 +238,26 @@ export default function AcceptInviteScreen() {
                   {busy ? (
                     <ActivityIndicator color="#fff" size="small" />
                   ) : (
-                    <Text className="text-sm font-bold text-white">
+                    <Text
+                      style={
+                        Platform.OS === 'web'
+                          ? { fontFamily: 'Heebo' }
+                          : undefined
+                      }
+                      className="text-sm font-bold text-white"
+                    >
                       {TEXT.accept}
                     </Text>
                   )}
                 </View>
               </Pressable>
               {error && (
-                <Text className={`mt-3 text-sm text-rose-600 ${tw.textStart}`}>
+                <Text
+                  style={
+                    Platform.OS === 'web' ? { fontFamily: 'Heebo' } : undefined
+                  }
+                  className={`mt-3 text-sm text-rose-600 ${tw.textStart}`}
+                >
                   {error}
                 </Text>
               )}
@@ -232,6 +267,9 @@ export default function AcceptInviteScreen() {
           {showManualCodeCard ? (
             <View className="mt-6 rounded-2xl border border-zinc-200 bg-white p-4">
               <Text
+                style={
+                  Platform.OS === 'web' ? { fontFamily: 'Heebo' } : undefined
+                }
                 className={`text-xs font-semibold text-zinc-500 ${tw.textStart}`}
               >
                 קוד הזמנה
@@ -248,10 +286,18 @@ export default function AcceptInviteScreen() {
                 autoCorrect={false}
                 editable={!busy}
                 className="mt-2 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-center text-base text-gray-900"
-                style={{ writingDirection: 'auto' }}
+                style={{
+                  writingDirection: 'auto',
+                  ...(Platform.OS === 'web' ? { fontFamily: 'Heebo' } : null),
+                }}
               />
               {error && (
-                <Text className={`mt-2 text-sm text-rose-600 ${tw.textStart}`}>
+                <Text
+                  style={
+                    Platform.OS === 'web' ? { fontFamily: 'Heebo' } : undefined
+                  }
+                  className={`mt-2 text-sm text-rose-600 ${tw.textStart}`}
+                >
                   {error}
                 </Text>
               )}
@@ -274,6 +320,11 @@ export default function AcceptInviteScreen() {
                     <ActivityIndicator color="#fff" />
                   ) : (
                     <Text
+                      style={
+                        Platform.OS === 'web'
+                          ? { fontFamily: 'Heebo' }
+                          : undefined
+                      }
                       className={`text-sm font-bold ${canAccept ? 'text-white' : 'text-zinc-500'}`}
                     >
                       {TEXT.accept}

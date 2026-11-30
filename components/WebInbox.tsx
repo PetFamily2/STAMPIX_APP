@@ -119,14 +119,16 @@ const styles = StyleSheet.create({
     fontWeight: Platform.OS === 'web' ? '600' : '700',
     textAlign: 'right',
     writingDirection: 'rtl',
-    ...(Platform.OS === 'web' ? { color: T.colors.textPrimary } : null),
+    ...(Platform.OS === 'web'
+      ? { color: T.colors.textPrimary, fontFamily: 'Heebo' }
+      : null),
   },
   text: {
     fontSize: Platform.OS === 'web' ? 14 : 16,
     textAlign: 'right',
     writingDirection: 'rtl',
     ...(Platform.OS === 'web'
-      ? { color: T.colors.textSecondary, lineHeight: 21 }
+      ? { color: T.colors.textSecondary, fontFamily: 'Heebo', lineHeight: 21 }
       : null),
   },
 });
