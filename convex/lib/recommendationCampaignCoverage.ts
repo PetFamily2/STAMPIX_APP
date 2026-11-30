@@ -93,3 +93,77 @@ export function getConfiguredWinbackCoverage(args: {
   }
   return { configured, coveredCount: covered.size };
 }
+
+type CreationTarget = 'first' | 'winback' | 'welcome';
+
+export function storedCampaignCreationTarget(stateKey: string): CreationTarget | null {
+  switch (stateKey) {
+    case 'LOW_BEHAVIORAL_SIGNAL':
+    case 'LOW_FEATURE_ADOPTION':
+      return 'first';
+    case 'ACTIVITY_DROP':
+    case 'INACTIVE_CUSTOMERS_HIGH':
+      return 'winback';
+    case 'NO_WELCOME_CAMPAIGN':
+    case 'MISSING_NEW_CUSTOMER_FOLLOWUP':
+      return 'welcome';
+    default:
+      return null;
+  }
+}
+
+type CampaignRunCoverageRow = {
+  campaignId?: unknown;
+  campaignType?: unknown;
+  sentAt?: number;
+};
+
+// Revalidate the *creation action*, not the underlying business health signal.
+// A draft is not a sent campaign, but creation is no longer the next step.
+// A scoped definition must not cover an unrelated program.
+export function isStoredCampaignCreationStillNeeded(args: {
+  stateKey: string;
+  campaigns: Array<CampaignCoverageRow & { _id?: unknown }>;
+  runs?: CampaignRunCoverageRow[];
+  activeProgramIds: string[];
+  targetProgramId?: unknown;
+  now: number;
+  sourceComplete?: boolean;
+}) {
+  const target = storedCampaignCreationTarget(args.stateKey);
+  if (!target) return true;
+  if (args.sourceComplete === false || args.activeProgramIds.length === 0) return false;
+  const targetProgramId = args.targetProgramId == null ? null : String(args.targetProgramId);
+  if (targetProgramId !== null && !args.activeProgramIds.includes(targetProgramId)) return false;
+  const sentRuns = (args.runs ?? []).filter((run) =>
+    typeof run.sentAt === 'number' && Number.isFinite(run.sentAt) && run.sentAt <= args.now
+  );
+  const sentIds = new Set(sentRuns.map((run) => String(run.campaignId)));
+  if (target === 'first' && sentRuns.length > 0) return false;
+  if (target === 'welcome' && sentRuns.some((run) =>
+    run.campaignType === 'welcome' &&
+    (args.stateKey === 'NO_WELCOME_CAMPAIGN' ||
+      Number(run.sentAt) >= args.now - 45 * DAY_MS)
+  )) return false;
+
+  const matching = args.campaigns.filter((campaign) => {
+    const state = classifyCampaignState(campaign, {
+      now: args.now,
+      hasPersistedCompletionEvidence: sentIds.has(String(campaign._id)),
+    }).state;
+    if (state === 'archived' || state === 'inconsistent') return false;
+    if (target === 'first') return true;
+    if (state !== 'draft' && state !== 'recurring') return false;
+    if (campaign.type !== target || !hasDeliveryChannel(campaign)) return false;
+    const rule = record(campaign.rules);
+    return target === 'winback'
+      ? rule?.audience === 'inactive_days' && positiveDays(rule.daysInactive) !== null
+      : rule?.audience === 'new_customers' && positiveDays(rule.joinedWithinDays) !== null;
+  });
+  if (target === 'first') return matching.length === 0;
+  if (matching.some((campaign) => campaign.programId == null)) return false;
+  const coveredPrograms = new Set(matching.map((campaign) => String(campaign.programId)));
+  return targetProgramId !== null
+    ? !coveredPrograms.has(targetProgramId)
+    : !args.activeProgramIds.every((programId) => coveredPrograms.has(programId));
+}

@@ -35,6 +35,10 @@ import {
   measureManagementCampaignReturns,
 } from './lib/campaignObservedReturns';
 import { campaignStrategyFingerprint } from './lib/campaignStrategyReview';
+import {
+  isStoredCampaignCreationStillNeeded,
+  storedCampaignCreationTarget,
+} from './lib/recommendationCampaignCoverage';
 import { markSmartManagerDirty } from './lib/smartManagerDirty';
 import { resolveProgramLifecycle } from './loyaltyPrograms';
 
@@ -2815,6 +2819,7 @@ export const evaluateBusinessRecommendationInternal = internalMutation({
       memberships,
       events,
       campaignRunsRaw,
+      campaignDefinitions,
       aiHistory,
       usageMonth,
     ] = await Promise.all([
@@ -2838,6 +2843,10 @@ export const evaluateBusinessRecommendationInternal = internalMutation({
           q.eq('businessId', businessId).gte('sentAt', now - 180 * DAY_MS)
         )
         .collect(),
+      ctx.db
+        .query('campaigns')
+        .withIndex('by_businessId', (q: any) => q.eq('businessId', businessId))
+        .take(201),
       ctx.db
         .query('aiRecommendations')
         .withIndex('by_businessId_createdAt', (q: any) =>
@@ -3014,7 +3023,20 @@ export const evaluateBusinessRecommendationInternal = internalMutation({
       secondProgramSupported,
       primaryProgramAgeDays,
       campaignsAllTime: sortedCampaignRuns.length,
-    });
+    }).filter((stateKey) =>
+      isStoredCampaignCreationStillNeeded({
+        stateKey,
+        campaigns: campaignDefinitions,
+        runs: sortedCampaignRuns,
+        activeProgramIds: activePrograms.map((program) => String(program._id)),
+        targetProgramId: primaryProgram?._id,
+        now,
+        sourceComplete: campaignDefinitions.length <= 200,
+      })
+    );
+    if (detectedStates.length === 0) {
+      return { status: 'skipped', reason: 'CAMPAIGN_ACTION_ALREADY_CONFIGURED' };
+    }
     const topState = topStateFromDetectedStates(detectedStates);
     let snapshot = {
       package_plan: entitlements.plan,
@@ -3772,8 +3794,18 @@ export const runRecommendationSweepInternal = internalAction({
 export function isStoredRecommendationCurrentForProgramState(input: {
   stateKey: string;
   hasActiveProgram: boolean;
+  activeProgramCount?: number;
 }) {
-  return !(input.stateKey === 'NO_ACTIVE_PROGRAM' && input.hasActiveProgram);
+  if (input.stateKey === 'NO_ACTIVE_PROGRAM') return !input.hasActiveProgram;
+  if (input.stateKey === 'SECOND_PROGRAM_OPPORTUNITY' &&
+      input.activeProgramCount !== undefined) return input.activeProgramCount === 1;
+  if (!input.hasActiveProgram && (
+    storedCampaignCreationTarget(input.stateKey) !== null ||
+    input.stateKey === 'CUSTOMERS_CLOSE_TO_REWARD_HIGH' ||
+    input.stateKey === 'PROGRAM_STRUCTURE_REVIEW' ||
+    input.stateKey === 'SECOND_PROGRAM_OPPORTUNITY'
+  )) return false;
+  return true;
 }
 
 export const getLatestRecommendationForBusiness = query({
@@ -3800,11 +3832,12 @@ export const getLatestRecommendationForBusiness = query({
         .filter((q: any) => q.eq(q.field('isActive'), true))
         .collect(),
     ]);
-    const hasActiveProgram = programs.some(
+    const activeProgramIds = programs.filter(
       (program) =>
         program.isActive === true &&
         resolveProgramLifecycle(program) === 'active'
-    );
+    ).map((program) => String(program._id));
+    const hasActiveProgram = activeProgramIds.length > 0;
 
     const sorted = rows
       .filter(
@@ -3818,11 +3851,49 @@ export const getLatestRecommendationForBusiness = query({
           isStoredRecommendationCurrentForProgramState({
             stateKey: row.stateKey,
             hasActiveProgram,
+            activeProgramCount: activeProgramIds.length,
           })
       )
       .sort((left, right) => right.createdAt - left.createdAt);
 
-    const recommendation = sorted[0];
+    let recommendation: Doc<'aiRecommendations'> | null = null;
+    let campaignSources: { campaigns: Doc<'campaigns'>[]; runs: Doc<'campaignRuns'>[] } | null = null;
+    let checkedCreationRows = 0;
+    for (const row of sorted) {
+      if (row.stateKey === 'FOUNDATION_NEEDS_SETUP' && row.primaryCta?.kind === 'open_profile') {
+        const business = await ctx.db.get(businessId);
+        if (business?.businessPhone?.trim() && (business.serviceTypes?.length ?? 0) > 0) continue;
+      }
+      if (storedCampaignCreationTarget(row.stateKey) &&
+          (row.primaryCta?.kind === 'open_campaign_draft' ||
+            (!row.primaryCta && row.ctaType === 'open_draft'))) {
+        if (++checkedCreationRows > 20) continue;
+        if (!campaignSources) {
+          const [campaigns, runs] = await Promise.all([
+            ctx.db.query('campaigns')
+              .withIndex('by_businessId', (q) => q.eq('businessId', businessId))
+              .take(201),
+            ctx.db.query('campaignRuns')
+              .withIndex('by_businessId_sentAt', (q) =>
+                q.eq('businessId', businessId).gte('sentAt', now - 180 * DAY_MS))
+              .order('desc').take(201),
+          ]);
+          campaignSources = { campaigns, runs };
+        }
+        const snapshot = row.snapshotId ? await ctx.db.get(row.snapshotId) : null;
+        if (!isStoredCampaignCreationStillNeeded({
+          stateKey: row.stateKey,
+          campaigns: campaignSources.campaigns,
+          runs: campaignSources.runs,
+          activeProgramIds,
+          targetProgramId: snapshot?.businessId === businessId ? snapshot.primaryProgramId : undefined,
+          now,
+          sourceComplete: campaignSources.campaigns.length <= 200 && campaignSources.runs.length <= 200,
+        })) continue;
+      }
+      recommendation = row;
+      break;
+    }
     if (!recommendation) {
       return null;
     }
@@ -3881,6 +3952,10 @@ export const executeRecommendationPrimaryCta = mutation({
     }
 
     const now = Date.now();
+    if (recommendation.action === 'suppress' || recommendation.action === 'defer' ||
+        (recommendation.expiresAt !== undefined && recommendation.expiresAt <= now)) {
+      throw new Error('RECOMMENDATION_NOT_ACTIONABLE');
+    }
     const primaryCta =
       recommendation.primaryCta ??
       ({
@@ -3938,11 +4013,35 @@ export const executeRecommendationPrimaryCta = mutation({
         (campaign.activationStatus ?? campaign.status) === 'draft' &&
         campaign.automationEnabled !== true &&
         campaignStrategyFingerprint(campaign) === strategy);
+      if (candidates.length > 200) throw new Error('CAMPAIGN_DRAFT_REVIEW_REQUIRED');
+      if (storedCampaignCreationTarget(recommendation.stateKey)) {
+        const [programs, runs] = await Promise.all([
+          ctx.db.query('loyaltyPrograms')
+            .withIndex('by_businessId', (q) => q.eq('businessId', businessId))
+            .take(201),
+          ctx.db.query('campaignRuns')
+            .withIndex('by_businessId_sentAt', (q) =>
+              q.eq('businessId', businessId).gte('sentAt', now - 180 * DAY_MS))
+            .order('desc').take(201),
+        ]);
+        const activeProgramIds = programs.filter((program) =>
+          program.isActive === true && resolveProgramLifecycle(program) === 'active'
+        ).map((program) => String(program._id));
+        if (!isStoredCampaignCreationStillNeeded({
+          stateKey: recommendation.stateKey,
+          campaigns: candidates.filter((campaign) => campaign._id !== existing?._id),
+          runs,
+          activeProgramIds,
+          targetProgramId: defaultProgramId,
+          now,
+          sourceComplete: programs.length <= 200 && runs.length <= 200,
+        })) throw new Error('RECOMMENDATION_NOT_ACTIONABLE');
+      }
       if (existing) {
         await ctx.db.patch(recommendationId, { consumedAt: now });
         return { kind: 'open_draft' as const, campaignId: existing._id };
       }
-      if (candidates.length > 200) throw new Error('CAMPAIGN_DRAFT_REVIEW_REQUIRED');
+      if (recommendation.consumedAt !== undefined) throw new Error('RECOMMENDATION_NOT_ACTIONABLE');
       const activeCampaigns = await countActiveCampaignsForBusiness(ctx, businessId);
       await assertEntitlement(ctx, businessId, {
         limitKey: 'maxCampaigns',

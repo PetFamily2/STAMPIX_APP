@@ -558,3 +558,41 @@ test('ranks all eligible recommendations by business need before operational inv
     'retention.reengage_inactive', 'growth.near_reward', 'team.pending_invitations', 'campaign.create_first',
   ]);
 });
+
+describe('retention campaign configuration coverage', () => {
+  test('a campaign covering every inactive customer removes only the creation recommendation', () => {
+    const input = baseInput();
+    input.facts.customerLifecycleSegments.inactive = known({
+      count: 2, evidenceFingerprint: 'risk_2',
+      activeWinbackConfigured: true, activeWinbackCoveredCount: 2,
+    });
+    input.facts.customerLifecycleSegments.nearReward = known({ count: 3, evidenceFingerprint: 'near_3' });
+    const result = buildBusinessRecommendationCatalog(input, { includeAllEligible: true });
+    expect(result.allEligible.some((row) => row.stableId === 'retention.reengage_inactive')).toBe(false);
+    expect(result.allEligible.some((row) => row.stableId === 'growth.near_reward')).toBe(true);
+    expect(input.facts.customerLifecycleSegments.inactive.value.count).toBe(2);
+  });
+
+  test('partial or delayed coverage reviews the existing campaign instead of creating another', () => {
+    for (const covered of [0, 1]) {
+      const input = baseInput();
+      input.facts.customerLifecycleSegments.inactive = known({
+        count: 2, evidenceFingerprint: 'risk_2',
+        activeWinbackConfigured: true, activeWinbackCoveredCount: covered,
+      });
+      const candidate = buildBusinessRecommendationCatalog(input, { includeAllEligible: true }).allEligible
+        .find((row) => row.stableId === 'retention.reengage_inactive');
+      expect(candidate?.count).toBe(2 - covered);
+      expect(candidate?.action).toEqual({ type: 'open_campaigns' });
+      expect(candidate?.ctaLabel).toBe('בדיקת קמפיינים פעילים');
+    }
+  });
+
+  test('when campaign coverage disappears, the actionable creation recommendation returns', () => {
+    const input = baseInput();
+    input.facts.customerLifecycleSegments.inactive = known({ count: 2, evidenceFingerprint: 'risk_2' });
+    const candidate = buildBusinessRecommendationCatalog(input, { includeAllEligible: true }).allEligible
+      .find((row) => row.stableId === 'retention.reengage_inactive');
+    expect(candidate?.action).toEqual({ type: 'open_customers_segment', segment: 'at_risk' });
+  });
+});
