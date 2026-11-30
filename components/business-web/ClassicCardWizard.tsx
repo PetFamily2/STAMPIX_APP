@@ -1,17 +1,41 @@
 import { useNavigation, usePreventRemove } from '@react-navigation/native';
 import { useMutation } from 'convex/react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useRef, useState } from 'react';
+import { type ComponentProps, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Modal,
   Platform,
-  Text,
-  TextInput,
+  Text as RNText,
+  TextInput as RNTextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+
+function Text(props: ComponentProps<typeof RNText>) {
+  return (
+    <RNText
+      {...props}
+      style={[
+        Platform.OS === 'web' ? { fontFamily: 'Heebo' } : null,
+        props.style,
+      ]}
+    />
+  );
+}
+
+function TextInput(props: ComponentProps<typeof RNTextInput>) {
+  return (
+    <RNTextInput
+      {...props}
+      style={[
+        Platform.OS === 'web' ? { fontFamily: 'Heebo' } : null,
+        props.style,
+      ]}
+    />
+  );
+}
 import { useBusinessWebUnsavedChanges } from '@/components/business-web/BusinessWebRouteContext';
 import { LoyaltyCardClassic } from '@/components/loyalty/LoyaltyCardClassic';
 import { LoyaltyThemePalette } from '@/components/loyalty/LoyaltyThemePalette';

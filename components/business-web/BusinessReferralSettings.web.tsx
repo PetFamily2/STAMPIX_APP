@@ -7,15 +7,31 @@ import {
   useLocalSearchParams,
   useRouter,
 } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  type ComponentProps,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import {
   ActivityIndicator,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
+  Text as RNText,
+  TextInput as RNTextInput,
   View,
 } from 'react-native';
+
+function Text(props: ComponentProps<typeof RNText>) {
+  return <RNText {...props} style={[{ fontFamily: 'Heebo' }, props.style]} />;
+}
+
+function TextInput(props: ComponentProps<typeof RNTextInput>) {
+  return (
+    <RNTextInput {...props} style={[{ fontFamily: 'Heebo' }, props.style]} />
+  );
+}
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   BusinessSettingsSubpageHeader,

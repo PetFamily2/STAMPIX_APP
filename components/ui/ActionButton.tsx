@@ -199,6 +199,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     textAlign: 'center',
     ...rtlCenterText,
+    ...(Platform.OS === 'web' ? { fontFamily: 'Heebo' } : null),
   },
   primaryLabel: {
     color: '#FFFFFF',
