@@ -29,6 +29,11 @@ import {
   slugify,
   startOfUtcDay,
 } from './lib/recommendationUtils';
+import {
+  MANAGEMENT_OUTCOME_COHORT_LIMIT,
+  MANAGEMENT_OUTCOME_DEDUPE_PREFIX,
+  measureManagementCampaignReturns,
+} from './lib/campaignObservedReturns';
 import { markSmartManagerDirty } from './lib/smartManagerDirty';
 import { resolveProgramLifecycle } from './loyaltyPrograms';
 
@@ -1122,7 +1127,7 @@ function bodyForState(input: {
     case 'CUSTOMERS_CLOSE_TO_REWARD_HIGH':
       return 'זה זמן טוב להזכיר להם את ההתקדמות שלהם ולעודד ביקור נוסף בזמן שהמוטיבציה גבוהה.';
     case 'CAMPAIGN_RESULT_READY':
-      return 'כדאי לבדוק איך הקמפיין האחרון השפיע לפני שמתחילים מהלך חדש.';
+      return 'כדאי לבדוק את הביקורים שנרשמו אצל מקבלי הקמפיין לאחר השליחה, לפני שמתחילים מהלך חדש.';
     case 'PERFORMANCE_MONITORING_READY':
       return 'כבר יש מספיק פעילות כדי לקרוא את התמונה העסקית בלי למהר לשנות את ההגדרה.';
     default:
@@ -1238,7 +1243,7 @@ function buildStateSignal(input: {
     case 'SECOND_PROGRAM_OPPORTUNITY':
       return `second_program_${metrics.total_customers}_${metrics.active_primary_members}`;
     case 'CAMPAIGN_RESULT_READY':
-      return `campaign_result_ready_${campaignRunId ?? 'none'}`;
+      return `campaign_result_observed_v2_${campaignRunId ?? 'none'}`;
     case 'WAIT_AFTER_RECENT_CHANGE':
       return `wait_recent_change_${usage.changed_card_days_ago ?? 'nc'}_${snapshot.required_dates.last_campaign_at ?? 'none'}`;
     case 'LOW_FEATURE_ADOPTION':
@@ -1507,6 +1512,7 @@ function recommendationPromptTemplateSummary(input: {
     'Rules:',
     '- Use only provided facts.',
     '- No extra metrics.',
+    '- Returns and redemptions occurred after contact; do not claim causation, incremental revenue, or profit.',
     '- Message max 40 words.',
     '- Language must match facts.language.',
     '- If facts.language is "he", title and message must be in Hebrew.',
@@ -1969,52 +1975,53 @@ async function refreshReadyCampaignRuns(input: {
   now: number;
 }) {
   const nextRuns: Doc<'campaignRuns'>[] = [];
-  for (const run of input.runs) {
-    if (typeof run.sentAt !== 'number' || !Number.isFinite(run.sentAt)) {
+  // Bound extra reads per evaluation. Unverified ready rows are not eligible
+  // for a recommendation, including legacy partial summaries.
+  let reviewed = 0;
+  for (const run of [...input.runs].sort(
+    (left, right) => (right.sentAt ?? 0) - (left.sentAt ?? 0)
+  )) {
+    if (run.summaryStatus === 'summarized') {
       nextRuns.push(run);
       continue;
     }
-    const sentAt = run.sentAt;
+    const unverified = { ...run, summaryStatus: 'pending' as const };
     if (
-      run.summaryStatus === 'pending' &&
-      (run.summaryReadyAt ?? sentAt + 3 * DAY_MS) <= input.now
+      run.executionKind === 'smart_manager_v1' ||
+      run.businessId !== input.businessId ||
+      typeof run.sentAt !== 'number' ||
+      !Number.isFinite(run.sentAt) ||
+      (run.summaryWindowEndsAt ?? run.sentAt + 14 * DAY_MS) > input.now ||
+      run.deliveredCount > MANAGEMENT_OUTCOME_COHORT_LIMIT ||
+      reviewed >= 3
     ) {
-      const summaryWindowEnd = Math.min(
-        run.summaryWindowEndsAt ?? sentAt + 14 * DAY_MS,
-        input.now
-      );
-      const eventsInWindow = input.events.filter(
-        (event) =>
-          event.createdAt >= sentAt &&
-          event.createdAt <= summaryWindowEnd &&
-          (event.type === 'STAMP_ADDED' || event.type === 'REWARD_REDEEMED')
-      );
-      const returnedCustomers = new Set<string>();
-      let rewardRedemptions14d = 0;
-      for (const event of eventsInWindow) {
-        const customerKey = optionalIdKey(event.customerUserId);
-        if (event.type === 'STAMP_ADDED' && customerKey) {
-          returnedCustomers.add(customerKey);
-        } else if (event.type === 'REWARD_REDEEMED') {
-          rewardRedemptions14d += 1;
-        }
-      }
-      await input.ctx.db.patch(run._id, {
-        returnedCustomers14d: returnedCustomers.size,
-        rewardRedemptions14d,
-        summaryStatus: 'ready',
-        updatedAt: input.now,
-      });
-      nextRuns.push({
-        ...run,
-        returnedCustomers14d: returnedCustomers.size,
-        rewardRedemptions14d,
-        summaryStatus: 'ready',
-        updatedAt: input.now,
-      });
+      nextRuns.push(unverified);
       continue;
     }
-    nextRuns.push(run);
+    reviewed++;
+    const logs = await input.ctx.db
+      .query('messageLog')
+      .withIndex('by_businessId_createdAt', (q: any) =>
+        q.eq('businessId', input.businessId).eq('createdAt', run.sentAt)
+      )
+      .take(MANAGEMENT_OUTCOME_COHORT_LIMIT + 1);
+    const result = measureManagementCampaignReturns({
+      run,
+      logs,
+      events: input.events,
+      now: input.now,
+    });
+    if (!result) {
+      nextRuns.push(unverified);
+      continue;
+    }
+    const patch = {
+      ...result,
+      summaryStatus: 'ready' as const,
+      updatedAt: input.now,
+    };
+    await input.ctx.db.patch(run._id, patch);
+    nextRuns.push({ ...run, ...patch });
   }
   return nextRuns;
 }
@@ -3120,7 +3127,10 @@ export const evaluateBusinessRecommendationInternal = internalMutation({
       state: topState,
       snapshot,
     });
-    const dedupeKey = `${topState}:${hashString(`${topState}|${stateSignal}`)}`;
+    const dedupePrefix = topState === 'CAMPAIGN_RESULT_READY'
+      ? MANAGEMENT_OUTCOME_DEDUPE_PREFIX
+      : `${topState}:`;
+    const dedupeKey = `${dedupePrefix}${hashString(`${topState}|${stateSignal}`)}`;
     const dedupeHistory = await ctx.db
       .query('aiRecommendations')
       .withIndex('by_businessId_dedupeKey', (q: any) =>
@@ -3799,6 +3809,8 @@ export const getLatestRecommendationForBusiness = query({
         (row) =>
           row.action !== 'suppress' &&
           row.action !== 'defer' &&
+          (row.stateKey !== 'CAMPAIGN_RESULT_READY' ||
+            row.dedupeKey.startsWith(MANAGEMENT_OUTCOME_DEDUPE_PREFIX)) &&
           (row.expiresAt === undefined || row.expiresAt > now) &&
           (row.consumedAt === undefined || row.ctaType === 'none') &&
           isStoredRecommendationCurrentForProgramState({
