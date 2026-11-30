@@ -148,6 +148,8 @@ for (const [name, source] of oldTables) {
     next === source ||
     (name === 'businesses' &&
       withoutApprovedDiscoveryIndexes(next) === source) ||
+    (name === 'campaignRuns' &&
+      next?.replace("    managementMeasurement: v.optional(v.object({\n      state: v.union(v.literal('pending'), v.literal('complete'), v.literal('unavailable')),\n      page: v.number(),\n      cursor: v.optional(v.string()),\n      contacted: v.number(),\n      returned: v.number(),\n      redemptions: v.number(),\n    })),\n", '') === source) ||
     (name === 'staffInvites' &&
       next?.replace(
         "    linkInvite: v.optional(v.boolean()),\n    linkRequestedUserId: v.optional(v.id('users')),\n",

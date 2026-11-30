@@ -590,13 +590,14 @@ async function hasAutomationHistory(
         .order('desc')
         .first();
       if (!previous) return false;
-      if (previous.createdAt >= now) return true;
+      const previousContactAt = Math.max(previous.createdAt, previous._creationTime ?? previous.createdAt);
+      if (previousContactAt >= now) return true;
       const events = await ctx.db
         .query('events')
         .withIndex('by_businessId_customerUserId_createdAt', (q: any) =>
           q.eq('businessId', campaign.businessId)
             .eq('customerUserId', userId)
-            .gte('createdAt', previous.createdAt)
+            .gte('createdAt', previousContactAt)
         )
         .order('desc')
         .take(WINBACK_EPISODE_EVENT_LIMIT + 1);
@@ -605,7 +606,7 @@ async function hasAutomationHistory(
       const visits = events.filter(
         (event: Doc<'events'>) =>
           event.type === 'STAMP_ADDED' &&
-          event.createdAt > previous.createdAt &&
+          event.createdAt > previousContactAt &&
           isCanonicalRecommendationEventEffective(event)
       );
       if (visits.length === 0) return true;
@@ -1131,7 +1132,19 @@ export const getManagementCampaignReviewEvidence = query({
       if (run.businessId !== args.businessId ||
           run.executionKind === 'smart_manager_v1' ||
           typeof run.sentAt !== 'number' ||
-          run.sentAt + 14 * DAY_MS > now ||
+          run.sentAt + 14 * DAY_MS > now) continue;
+      const measured = run.managementMeasurement;
+      if (!latest && measured?.state === 'complete' && measured.contacted === run.deliveredCount) {
+        const review = recommendCampaignReview({
+          run,
+          measurement: {
+            returnedCustomers14d: measured.returned,
+            rewardRedemptions14d: measured.redemptions,
+          },
+        });
+        if (review) latest = { ...review, sentAt: run.sentAt };
+      }
+      if ((measured && measured.state !== 'complete') ||
           run.deliveredCount > MANAGEMENT_OUTCOME_COHORT_LIMIT) continue;
       const logs = await ctx.db
         .query('messageLog')

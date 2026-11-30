@@ -240,6 +240,7 @@ function buildCtx(tables, currentUserId = OWNER_ID) {
     scheduled,
     scheduler: {
       runAfter: async (delay, fn, args) => scheduled.push({ delay, fn, args }),
+      runAt: async () => undefined,
     },
     auth: {
       getUserIdentity: async () => ({ subject: `${currentUserId}|session` }),

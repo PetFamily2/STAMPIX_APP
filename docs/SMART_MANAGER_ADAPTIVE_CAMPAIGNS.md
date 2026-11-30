@@ -98,3 +98,9 @@ Decision catalog compares verified reach of inactivity and near-reward opportuni
 ## Compatibility correction
 
 CI 46461576522 passed code tests/type checks but rejected protected existing schema changes. Restored exact pre-change schema and campaign run structure, leaving the guard untouched. New management deliveries freeze the actual message and strategy fingerprint in the existing inboxPayload (the inbox already consumes its title/body). Learning requires a homogeneous fingerprint across every verified recipient in a cohort, excluding old/mixed snapshots. Existing protected scanner/referral files remain unchanged. Bonus stamp/product fulfillment cannot be implemented in the protected canonical scanner without an explicitly reviewed extension of its source contract; do not fake a referral or promise unsupported rewards. No new tables, no migration, no deploy.
+
+## Paged measurement of new management runs
+
+New management runs record an optional checkpoint and schedule measurement after the contact window matures. Each scheduled transaction reads one page of message evidence and bounded customer-scoped event history. It applies only an expected checkpoint and publishes counters after verifying the complete delivered cohort. The UI and recommendation pipeline consume the measured result. Older runs keep their existing verification path. Reversed events are excluded when each page is measured. The measurement describes observed behavior and does not estimate incrementality or ROI.
+
+Identical eligible AI-generated drafts are reopened before checking whether there is room for an additional draft. Winback re-entry requires a recorded visit strictly after actual inbox insertion even when the batch used an older reference time.

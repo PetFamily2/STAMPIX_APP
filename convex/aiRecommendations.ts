@@ -34,6 +34,7 @@ import {
   MANAGEMENT_OUTCOME_DEDUPE_PREFIX,
   measureManagementCampaignReturns,
 } from './lib/campaignObservedReturns';
+import { campaignStrategyFingerprint } from './lib/campaignStrategyReview';
 import { markSmartManagerDirty } from './lib/smartManagerDirty';
 import { resolveProgramLifecycle } from './loyaltyPrograms';
 
@@ -1981,7 +1982,7 @@ async function refreshReadyCampaignRuns(input: {
   for (const run of [...input.runs].sort(
     (left, right) => (right.sentAt ?? 0) - (left.sentAt ?? 0)
   )) {
-    if (run.summaryStatus === 'summarized') {
+    if (run.summaryStatus === 'summarized' || run.managementMeasurement?.state === 'complete') {
       nextRuns.push(run);
       continue;
     }
@@ -1992,6 +1993,7 @@ async function refreshReadyCampaignRuns(input: {
       typeof run.sentAt !== 'number' ||
       !Number.isFinite(run.sentAt) ||
       (run.summaryWindowEndsAt ?? run.sentAt + 14 * DAY_MS) > input.now ||
+      run.managementMeasurement !== undefined ||
       run.deliveredCount > MANAGEMENT_OUTCOME_COHORT_LIMIT ||
       reviewed >= 3
     ) {
@@ -3897,19 +3899,10 @@ export const executeRecommendationPrimaryCta = mutation({
 
     if (primaryCta.kind === 'open_campaign_draft') {
       await requireActorIsBusinessOwnerOrManager(ctx, businessId);
-      const activeCampaigns = await countActiveCampaignsForBusiness(
-        ctx,
-        businessId
-      );
-      await assertEntitlement(ctx, businessId, {
-        limitKey: 'maxCampaigns',
-        currentValue: activeCampaigns,
-        reserveSlot: true,
-      });
       const snapshot = recommendation.snapshotId
         ? await ctx.db.get(recommendation.snapshotId)
         : null;
-      const defaultProgramId = snapshot?.primaryProgramId;
+      const defaultProgramId = snapshot?.businessId === businessId ? snapshot.primaryProgramId : undefined;
       const draftType = primaryCta.draftType ?? 'promo';
       const rules =
         draftType === 'welcome'
@@ -3918,21 +3911,45 @@ export const executeRecommendationPrimaryCta = mutation({
             ? ({ audience: 'inactive_days', daysInactive: 30 } as const)
             : ({ audience: 'all_active_members' } as const);
 
-      const campaignId = await ctx.db.insert('campaigns', {
+      const draft = {
         businessId,
         type: draftType,
         title: recommendation.title || 'Campaign draft',
         messageTitle: recommendation.title || 'Campaign draft',
         messageBody: recommendation.body ?? recommendation.message,
         rules,
-        channels: ['in_app'],
+        channels: ['in_app'] as Doc<'campaigns'>['channels'],
         programId: defaultProgramId ?? undefined,
-        status: 'draft',
+        status: 'draft' as const,
         automationEnabled: false,
         isActive: true,
         createdAt: now,
         updatedAt: now,
+      };
+
+      const strategy = campaignStrategyFingerprint(draft);
+      const candidates = await ctx.db.query('campaigns')
+        .withIndex('by_businessId', (q) => q.eq('businessId', businessId))
+        .order('desc').take(201);
+      const existing = candidates.find((campaign) =>
+        campaign.source !== 'smart_manager' &&
+        campaign.isActive === true &&
+        campaign.archivedAt === undefined &&
+        (campaign.activationStatus ?? campaign.status) === 'draft' &&
+        campaign.automationEnabled !== true &&
+        campaignStrategyFingerprint(campaign) === strategy);
+      if (existing) {
+        await ctx.db.patch(recommendationId, { consumedAt: now });
+        return { kind: 'open_draft' as const, campaignId: existing._id };
+      }
+      if (candidates.length > 200) throw new Error('CAMPAIGN_DRAFT_REVIEW_REQUIRED');
+      const activeCampaigns = await countActiveCampaignsForBusiness(ctx, businessId);
+      await assertEntitlement(ctx, businessId, {
+        limitKey: 'maxCampaigns',
+        currentValue: activeCampaigns,
+        reserveSlot: true,
       });
+      const campaignId = await ctx.db.insert('campaigns', draft);
 
       await ctx.db.patch(recommendationId, { consumedAt: now });
       await markSmartManagerDirty(ctx, {

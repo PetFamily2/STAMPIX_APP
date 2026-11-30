@@ -1871,6 +1871,14 @@ export default defineSchema({
     lastDeliveryAt: v.optional(v.number()),
     summaryReadyAt: v.optional(v.number()),
     summaryWindowEndsAt: v.optional(v.number()),
+    managementMeasurement: v.optional(v.object({
+      state: v.union(v.literal('pending'), v.literal('complete'), v.literal('unavailable')),
+      page: v.number(),
+      cursor: v.optional(v.string()),
+      contacted: v.number(),
+      returned: v.number(),
+      redemptions: v.number(),
+    })),
     returnedCustomers14d: v.optional(v.number()),
     rewardRedemptions14d: v.optional(v.number()),
     summaryStatus: v.union(
