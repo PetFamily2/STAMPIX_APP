@@ -1,5 +1,6 @@
 import type { Ionicons } from '@expo/vector-icons';
 import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
+import { useNavigation, usePreventRemove } from '@react-navigation/native';
 import { useMutation, useQuery } from 'convex/react';
 import {
   type Href,
@@ -191,6 +192,7 @@ export default function BusinessReferralSettingsScreen({
 } = {}) {
   const styles = webPresentation ? webStyles : nativeStyles;
   const router = useRouter();
+  const navigation = useNavigation();
   const contentWidth = useSettingsContentWidth();
   const params = useLocalSearchParams<{ tab?: string }>();
   const tabBarHeight = useBottomTabBarHeight();
@@ -304,6 +306,20 @@ export default function BusinessReferralSettingsScreen({
     discardDraft
   );
   const [isSaving, setIsSaving] = useState(false);
+  usePreventRemove(!webPresentation && draftStatus.dirty, ({ data }) => {
+    Alert.alert(
+      'יש שינויים שלא נשמרו',
+      'אפשר להמשיך לערוך או לצאת ללא שמירה.',
+      [
+        { text: 'המשך עריכה', style: 'cancel' },
+        {
+          text: 'יציאה ללא שמירה',
+          style: 'destructive',
+          onPress: () => navigation.dispatch(data.action),
+        },
+      ]
+    );
+  });
   const saveBlocked = referralSaveBlocked({
     canEdit: canEditConfig,
     saving: isSaving,
@@ -510,7 +526,7 @@ export default function BusinessReferralSettingsScreen({
     <SafeAreaView style={styles.safeArea} edges={[]}>
       <ScrollView
         stickyHeaderIndices={webPresentation ? undefined : [0]}
-        scrollEnabled={!webPresentation}
+        scrollEnabled={true}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.content,
