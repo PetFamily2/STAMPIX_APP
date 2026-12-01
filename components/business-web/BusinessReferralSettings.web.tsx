@@ -68,19 +68,26 @@ type RewardType = 'STAMP' | 'BENEFIT';
 type RewardRecipients = 'referrer' | 'referred' | 'both';
 type MonthlyLimit = 'unlimited' | 5 | 10 | 20 | 50;
 type BenefitExpiration = 14 | 30 | 60 | 90;
-type ReferralTab = 'settings' | 'customers' | 'rewards' | 'performance';
+type ReferralTab =
+  | 'overview'
+  | 'settings'
+  | 'customers'
+  | 'rewards'
+  | 'performance';
 
 const MONTHLY_LIMIT_OPTIONS: MonthlyLimit[] = ['unlimited', 5, 10, 20, 50];
 const BENEFIT_EXPIRATION_OPTIONS: BenefitExpiration[] = [14, 30, 60, 90];
 const TAB_LABELS: Record<ReferralTab, string> = {
-  settings: 'הגדרות',
+  overview: 'סקירה',
+  settings: 'עריכה',
   customers: 'לקוחות',
-  rewards: 'תגמולים',
+  rewards: 'הטבות',
   performance: 'ביצועים',
 };
 
 function normalizeTab(value: string | undefined): ReferralTab {
   if (
+    value === 'overview' ||
     value === 'settings' ||
     value === 'customers' ||
     value === 'rewards' ||
@@ -88,7 +95,23 @@ function normalizeTab(value: string | undefined): ReferralTab {
   ) {
     return value;
   }
-  return 'settings';
+  return 'overview';
+}
+
+function rewardSummary(type: RewardType, value: number, title: string) {
+  if (type === 'STAMP') {
+    return value === 1 ? 'חותמת אחת' : `${value} חותמות`;
+  }
+  const name = title.trim() || 'הטבה';
+  return value === 1 ? name : `${value} × ${name}`;
+}
+
+function recipientReward(
+  recipients: RewardRecipients,
+  party: 'referrer' | 'referred',
+  summary: string
+) {
+  return recipients === 'both' || recipients === party ? summary : 'אין הטבה';
 }
 
 function getRewardTypeLabel(value: RewardType | string | null | undefined) {
@@ -203,7 +226,9 @@ export default function BusinessReferralSettingsScreen({
     api.referrals.getBusinessReferralPerformance,
     activeBusinessId &&
       canViewDashboard &&
-      (!webPresentation || activeTab === 'performance')
+      (!webPresentation ||
+        activeTab === 'performance' ||
+        activeTab === 'overview')
       ? { businessId: activeBusinessId, range: '30d' }
       : 'skip'
   );
@@ -502,16 +527,16 @@ export default function BusinessReferralSettingsScreen({
               aria-level={1}
               style={webStyles.pageTitle}
             >
-              הזמנת חברים
+              חבר מביא חבר
             </Text>
             <Text style={webStyles.description}>
-              מגדירים למי ניתנת ההטבה, ומה מקבלים כשהחבר מצטרף.
+              לקוח מזמין חבר חדש. ההטבה ניתנת לפי מה שמוגדר ופעיל עכשיו.
             </Text>
           </View>
         ) : (
           <BusinessSettingsSubpageHeader
-            title="קמפיין חבר מביא חבר"
-            subtitle="הגדרת תבנית, הפעלה וביצועים"
+            title="חבר מביא חבר"
+            subtitle="הסטטוס, ההטבות והביצועים של התוכנית"
             fallbackHref={campaignsHref}
           />
         )}
@@ -521,7 +546,13 @@ export default function BusinessReferralSettingsScreen({
           accessibilityRole={webPresentation ? 'tablist' : undefined}
         >
           {(
-            ['settings', 'customers', 'rewards', 'performance'] as ReferralTab[]
+            [
+              'overview',
+              'settings',
+              'customers',
+              'rewards',
+              'performance',
+            ] as ReferralTab[]
           ).map((tab) => (
             <Pressable
               key={tab}
@@ -547,6 +578,98 @@ export default function BusinessReferralSettingsScreen({
           ))}
         </View>
 
+        {activeTab === 'overview' ? (
+          configQuery === undefined ? (
+            <View style={styles.card}>
+              <ActivityIndicator color={WEB.colors.primary} />
+            </View>
+          ) : (
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>
+                {configQuery.isEnabled === true
+                  ? 'התוכנית פעילה'
+                  : 'התוכנית כבויה'}
+              </Text>
+              <Text style={styles.quotaNote}>
+                {configQuery.monthlyLimit === 'unlimited'
+                  ? 'אין תקרה חודשית להזמנות.'
+                  : `עד ${configQuery.monthlyLimit} חברים חדשים בחודש.`}
+              </Text>
+              {canViewDashboard ? (
+                performanceQuery === undefined ? (
+                  <ActivityIndicator color={WEB.colors.primary} />
+                ) : (
+                  <View style={styles.metricGrid}>
+                    {(
+                      [
+                        ['הצטרפו', performanceQuery.referralsJoined],
+                        ['עמדו בתנאי', performanceQuery.referralsQualified],
+                        ['הטבות שניתנו', performanceQuery.rewardsIssued],
+                        ['הטבות שמומשו', performanceQuery.rewardsRedeemed],
+                      ] as const
+                    ).map(([label, value]) => (
+                      <View key={label} style={styles.metric}>
+                        <Text style={styles.metricValue}>{value}</Text>
+                        <Text style={styles.metricLabel}>{label}</Text>
+                      </View>
+                    ))}
+                  </View>
+                )
+              ) : (
+                <Text style={styles.emptyText}>אין הרשאה לצפייה בביצועים.</Text>
+              )}
+              <View style={styles.benefitRow}>
+                <View style={styles.benefitCard}>
+                  <Text style={styles.subSectionTitle}>ללקוח שהזמין</Text>
+                  <Text style={styles.listPrimary}>
+                    {recipientReward(
+                      configQuery.rewardRecipients ?? 'both',
+                      'referrer',
+                      rewardSummary(
+                        configQuery.rewardType === 'BENEFIT'
+                          ? 'BENEFIT'
+                          : 'STAMP',
+                        Math.max(1, Number(configQuery.rewardValue ?? 1)),
+                        configQuery.benefitTitle ?? ''
+                      )
+                    )}
+                  </Text>
+                </View>
+                <View style={styles.benefitCard}>
+                  <Text style={styles.subSectionTitle}>לחבר החדש</Text>
+                  <Text style={styles.listPrimary}>
+                    {recipientReward(
+                      configQuery.rewardRecipients ?? 'both',
+                      'referred',
+                      rewardSummary(
+                        configQuery.rewardType === 'BENEFIT'
+                          ? 'BENEFIT'
+                          : 'STAMP',
+                        Math.max(1, Number(configQuery.rewardValue ?? 1)),
+                        configQuery.benefitTitle ?? ''
+                      )
+                    )}
+                  </Text>
+                </View>
+              </View>
+              <Text style={styles.subSectionTitle}>איך זה עובד</Text>
+              <Text style={styles.metricLine}>1. לקוח משתף קישור הזמנה.</Text>
+              <Text style={styles.metricLine}>2. חבר חדש מצטרף לעסק.</Text>
+              <Text style={styles.metricLine}>
+                3. ההטבה ניתנת רק בחותמת הראשונה שנרשמת בסריקה. חותמת מאוחרת יותר
+                לא מזכה.
+              </Text>
+              {canEditConfig ? (
+                <Pressable onPress={() => setActiveTab('settings')}>
+                  <Text style={styles.link}>עריכת התוכנית</Text>
+                </Pressable>
+              ) : (
+                <Text style={styles.emptyText}>צפייה בלבד</Text>
+              )}
+            </View>
+          )
+        ) : null}
+
         {activeTab === 'settings' ? (
           configQuery === undefined ? (
             <View style={styles.card}>
@@ -554,7 +677,7 @@ export default function BusinessReferralSettingsScreen({
             </View>
           ) : (
             <View style={styles.card}>
-              <Text style={styles.sectionTitle}>הגדרות הקמפיין</Text>
+              <Text style={styles.sectionTitle}>עריכת התוכנית</Text>
               {draftStatus.conflict ||
               draftStatus.businessChanged ||
               saveConflict ? (
@@ -579,7 +702,7 @@ export default function BusinessReferralSettingsScreen({
               ) : null}
 
               <View style={styles.row}>
-                <Text style={styles.label}>הקמפיין פעיל</Text>
+                <Text style={styles.label}>התוכנית פעילה</Text>
                 <Pressable
                   onPress={() =>
                     canEditConfig && setIsEnabled((value) => !value)
@@ -600,7 +723,7 @@ export default function BusinessReferralSettingsScreen({
                 כשהמכסה מלאה; המגבלה נבדקת בעת ההפעלה.
               </Text>
 
-              <Text style={styles.label}>סוג תגמול</Text>
+              <Text style={styles.label}>סוג ההטבה</Text>
               <View style={styles.segmentRow}>
                 <Pressable
                   onPress={() => canEditConfig && setRewardType('STAMP')}
@@ -624,7 +747,7 @@ export default function BusinessReferralSettingsScreen({
                 </Pressable>
               </View>
 
-              <Text style={styles.label}>ערך תגמול</Text>
+              <Text style={styles.label}>כמה ניתנים</Text>
               <TextInput
                 value={rewardValueText}
                 onChangeText={setRewardValueText}
@@ -635,7 +758,7 @@ export default function BusinessReferralSettingsScreen({
 
               {rewardType === 'BENEFIT' ? (
                 <>
-                  <Text style={styles.label}>כותרת הטבה</Text>
+                  <Text style={styles.label}>שם ההטבה</Text>
                   <TextInput
                     value={benefitTitle}
                     onChangeText={setBenefitTitle}
@@ -643,7 +766,7 @@ export default function BusinessReferralSettingsScreen({
                     style={styles.input}
                   />
 
-                  <Text style={styles.label}>תיאור הטבה</Text>
+                  <Text style={styles.label}>פירוט ההטבה</Text>
                   <TextInput
                     value={benefitDescription}
                     onChangeText={setBenefitDescription}
@@ -652,7 +775,7 @@ export default function BusinessReferralSettingsScreen({
                     style={[styles.input, styles.multilineInput]}
                   />
 
-                  <Text style={styles.label}>תוקף הטבה (ימים)</Text>
+                  <Text style={styles.label}>לכמה ימים ההטבה בתוקף</Text>
                   <View style={styles.segmentRow}>
                     {BENEFIT_EXPIRATION_OPTIONS.map((value) => (
                       <Pressable
@@ -674,7 +797,7 @@ export default function BusinessReferralSettingsScreen({
                 </>
               ) : null}
 
-              <Text style={styles.label}>מי מקבל תגמול</Text>
+              <Text style={styles.label}>מי מקבל את ההטבה</Text>
               <View style={styles.segmentRow}>
                 <Pressable
                   onPress={() =>
@@ -687,7 +810,7 @@ export default function BusinessReferralSettingsScreen({
                       : null,
                   ]}
                 >
-                  <Text style={styles.segmentText}>המפנה</Text>
+                  <Text style={styles.segmentText}>הלקוח שהזמין</Text>
                 </Pressable>
                 <Pressable
                   onPress={() =>
@@ -700,7 +823,7 @@ export default function BusinessReferralSettingsScreen({
                       : null,
                   ]}
                 >
-                  <Text style={styles.segmentText}>המופנה</Text>
+                  <Text style={styles.segmentText}>החבר החדש</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => canEditConfig && setRewardRecipients('both')}
@@ -715,7 +838,7 @@ export default function BusinessReferralSettingsScreen({
                 </Pressable>
               </View>
 
-              <Text style={styles.label}>מגבלת הפניות חודשית</Text>
+              <Text style={styles.label}>כמה חברים חדשים בחודש</Text>
               <View style={styles.segmentRow}>
                 {MONTHLY_LIMIT_OPTIONS.map((limit) => (
                   <Pressable
@@ -751,7 +874,7 @@ export default function BusinessReferralSettingsScreen({
                 ]}
               >
                 <Text style={styles.primaryButtonText}>
-                  {isSaving ? 'שומר...' : 'שמירת הגדרות'}
+                  {isSaving ? 'שומר...' : 'שמירת התוכנית'}
                 </Text>
               </PaintedPressable>
             </View>
@@ -769,14 +892,14 @@ export default function BusinessReferralSettingsScreen({
             </View>
           ) : (
             <View style={styles.card}>
-              <Text style={styles.sectionTitle}>לקוחות שהופנו</Text>
+              <Text style={styles.sectionTitle}>חברים שהצטרפו</Text>
               {customersQuery.length === 0 ? (
                 <EmptyReferralActionState
                   icon="people-outline"
-                  title="עדיין אין לקוחות שהופנו"
-                  body="אחרי שתשתפו הזמנה ולקוחות יצטרפו דרכה, הם יופיעו כאן."
-                  action="להגדרות ושיתוף"
-                  onPress={() => setActiveTab('settings')}
+                  title="עדיין אין חברים שהצטרפו"
+                  body="אחרי שלקוח יזמין חבר והחבר יצטרף, הם יופיעו כאן."
+                  action="לתוכנית"
+                  onPress={() => setActiveTab('overview')}
                 />
               ) : (
                 customersQuery.map((row) => (
@@ -785,7 +908,7 @@ export default function BusinessReferralSettingsScreen({
                       {row.referredName ?? row.referredUserId}
                     </Text>
                     <Text style={styles.listSecondary}>
-                      מפנה: {row.referrerName ?? row.referrerUserId} ·{' '}
+                      הזמין: {row.referrerName ?? row.referrerUserId} ·{' '}
                       {getReferralStatusLabel(row.status)}
                     </Text>
                   </View>
@@ -798,7 +921,7 @@ export default function BusinessReferralSettingsScreen({
         {activeTab === 'rewards' ? (
           !canViewCustomers ? (
             <View style={styles.card}>
-              <Text style={styles.emptyText}>אין הרשאה לצפייה בתגמולים.</Text>
+              <Text style={styles.emptyText}>אין הרשאה לצפייה בהטבות.</Text>
             </View>
           ) : rewardsQuery === undefined ? (
             <View style={styles.card}>
@@ -806,14 +929,14 @@ export default function BusinessReferralSettingsScreen({
             </View>
           ) : (
             <View style={styles.card}>
-              <Text style={styles.sectionTitle}>תגמולי הפניה שהונפקו</Text>
+              <Text style={styles.sectionTitle}>הטבות שניתנו</Text>
               {rewardsQuery.length === 0 ? (
                 <EmptyReferralActionState
                   icon="gift-outline"
-                  title="אין תגמולים להצגה"
-                  body="תגמולים שיונפקו בעקבות הזמנות חברים יוצגו כאן."
-                  action="להגדרות ושיתוף"
-                  onPress={() => setActiveTab('settings')}
+                  title="עדיין אין הטבות"
+                  body="הטבות שניתנות אחרי שחבר עומד בתנאי יופיעו כאן."
+                  action="לתוכנית"
+                  onPress={() => setActiveTab('overview')}
                 />
               ) : (
                 rewardsQuery.map((row) => (
@@ -847,41 +970,41 @@ export default function BusinessReferralSettingsScreen({
               <Text style={styles.sectionTitle}>ביצועים</Text>
               <EmptyReferralActionState
                 icon="stats-chart-outline"
-                title="עדיין אין נתוני ביצועים להפניות"
-                body="אחרי שתשתפו הזמנה ותתחיל פעילות, נתוני הביצועים יתעדכנו כאן."
-                action="להגדרות ושיתוף"
-                onPress={() => setActiveTab('settings')}
+                title="עדיין אין ביצועים"
+                body="אחרי שהזמנות יתחילו, המספרים יופיעו כאן."
+                action="לתוכנית"
+                onPress={() => setActiveTab('overview')}
               />
             </View>
           ) : (
             <View style={styles.card}>
               <Text style={styles.sectionTitle}>ביצועים</Text>
               <Text style={styles.metricLine}>
-                הפניות שנוצרו: {performanceQuery.referralsGenerated}
+                הזמנות שנוצרו: {performanceQuery.referralsGenerated}
               </Text>
               <Text style={styles.metricLine}>
-                הפניות שהצטרפו: {performanceQuery.referralsJoined}
+                חברים שהצטרפו: {performanceQuery.referralsJoined}
               </Text>
               <Text style={styles.metricLine}>
-                הפניות שעמדו בתנאים: {performanceQuery.referralsQualified}
+                עמדו בתנאי ההטבה: {performanceQuery.referralsQualified}
               </Text>
               <Text style={styles.metricLine}>
-                הפניות שהושלמו: {performanceQuery.referralsCompleted}
+                הושלמו: {performanceQuery.referralsCompleted}
               </Text>
               <Text style={styles.metricLine}>
-                תגמולים שהונפקו: {performanceQuery.rewardsIssued}
+                הטבות שניתנו: {performanceQuery.rewardsIssued}
               </Text>
               <Text style={styles.metricLine}>
-                תגמולים שמומשו: {performanceQuery.rewardsRedeemed}
+                הטבות שמומשו: {performanceQuery.rewardsRedeemed}
               </Text>
               <Text style={styles.metricLine}>
-                הטבות פעילות: {performanceQuery.activeBenefits}
+                הטבות שעדיין בתוקף: {performanceQuery.activeBenefits}
               </Text>
 
               <View style={styles.subSection}>
-                <Text style={styles.subSectionTitle}>מפנים מובילים</Text>
+                <Text style={styles.subSectionTitle}>לקוחות שהזמינו הכי הרבה</Text>
                 {(performanceQuery.topReferrers ?? []).length === 0 ? (
-                  <Text style={styles.emptyText}>אין נתוני דירוג מפנים.</Text>
+                  <Text style={styles.emptyText}>אין עדיין לקוחות שהזמינו.</Text>
                 ) : (
                   (performanceQuery.topReferrers ?? []).map((row, index) => (
                     <View
@@ -904,10 +1027,10 @@ export default function BusinessReferralSettingsScreen({
               </View>
 
               <View style={styles.subSection}>
-                <Text style={styles.subSectionTitle}>תוכניות מקור</Text>
+                <Text style={styles.subSectionTitle}>כרטיסיות שמהן הגיעו</Text>
                 {(performanceQuery.topOriginPrograms ?? []).length === 0 ? (
                   <Text style={styles.emptyText}>
-                    אין נתונים על תוכניות מקור.
+                    אין עדיין כרטיסיות שמהן הגיעו חברים.
                   </Text>
                 ) : (
                   (performanceQuery.topOriginPrograms ?? []).map((row) => (
@@ -1139,6 +1262,52 @@ const nativeStyles = StyleSheet.create({
     color: '#475569',
     textAlign: 'right',
   },
+  metricGrid: {
+    flexDirection: flexDirection.row,
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  metric: {
+    flexGrow: 1,
+    flexBasis: 140,
+    maxWidth: 180,
+    gap: 2,
+    padding: 10,
+    borderRadius: 12,
+    backgroundColor: '#F8FAFC',
+  },
+  metricValue: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: '#0F172A',
+    textAlign: 'right',
+  },
+  metricLabel: {
+    fontSize: 12,
+    color: '#475569',
+    textAlign: 'right',
+  },
+  benefitRow: {
+    flexDirection: flexDirection.row,
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  benefitCard: {
+    flexGrow: 1,
+    flexBasis: 180,
+    maxWidth: 320,
+    gap: 4,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  link: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#1230A8',
+    textAlign: 'right',
+  },
   subSection: {
     marginTop: 8,
     gap: 6,
@@ -1160,7 +1329,7 @@ const nativeStyles = StyleSheet.create({
 const webStyles = StyleSheet.create({
   ...nativeStyles,
   safeArea: { flex: 1, backgroundColor: WEB.colors.pageBackground },
-  content: { gap: 16, alignSelf: 'center', maxWidth: 980 },
+  content: { gap: 16, alignSelf: 'center', width: '100%', maxWidth: 760 },
   pageTitle: {
     ...WEB.typography.pageTitle,
     color: WEB.colors.textPrimary,
@@ -1247,6 +1416,9 @@ const webStyles = StyleSheet.create({
   },
   input: {
     ...nativeStyles.input,
+    width: '100%',
+    maxWidth: 360,
+    alignSelf: 'flex-end',
     minHeight: 48,
     borderColor: WEB.colors.borderStrong,
     backgroundColor: WEB.colors.elevatedSurface,
