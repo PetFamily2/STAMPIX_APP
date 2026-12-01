@@ -47,22 +47,6 @@ const TEXT = {
   errorTitle: 'שגיאה',
 };
 
-async function waitForSavedMode(
-  readMode: () => string | null | undefined,
-  expectedMode: 'customer' | 'business'
-) {
-  try {
-    await waitForObservedSessionMode(readMode, expectedMode);
-  } catch (error) {
-    if (
-      !(error instanceof Error) ||
-      error.message !== SESSION_MODE_NOT_VISIBLE
-    ) {
-      throw error;
-    }
-  }
-}
-
 function modeFailureMessage(error: unknown) {
   const message = error instanceof Error ? error.message : '';
   if (message === 'NOT_AUTHORIZED') {
@@ -246,14 +230,38 @@ export default function BusinessModeCtaCard({
         await setAppMode('business');
         if (selectedBusiness) {
           await setActiveMode({ mode: 'business' });
-          await waitForSavedMode(() => observedModeRef.current, 'business');
+          try {
+            await waitForObservedSessionMode(
+              () => observedModeRef.current,
+              'business'
+            );
+          } catch (error) {
+            if (
+              !(error instanceof Error) ||
+              error.message !== SESSION_MODE_NOT_VISIBLE
+            ) {
+              throw error;
+            }
+          }
         }
         router.replace(BUSINESS_ONBOARDING_ROUTES.entry);
         return;
       }
 
       await setActiveMode({ mode: 'business' });
-      await waitForSavedMode(() => observedModeRef.current, 'business');
+      try {
+        await waitForObservedSessionMode(
+          () => observedModeRef.current,
+          'business'
+        );
+      } catch (error) {
+        if (
+          !(error instanceof Error) ||
+          error.message !== SESSION_MODE_NOT_VISIBLE
+        ) {
+          throw error;
+        }
+      }
       await setAppMode('business');
       router.navigate(resolveBusinessModeHomeHref(Platform.OS));
     } catch (error) {
@@ -276,7 +284,19 @@ export default function BusinessModeCtaCard({
     try {
       setModeSwitchBusy(true);
       await setActiveMode({ mode: 'customer' });
-      await waitForSavedMode(() => observedModeRef.current, 'customer');
+      try {
+        await waitForObservedSessionMode(
+          () => observedModeRef.current,
+          'customer'
+        );
+      } catch (error) {
+        if (
+          !(error instanceof Error) ||
+          error.message !== SESSION_MODE_NOT_VISIBLE
+        ) {
+          throw error;
+        }
+      }
       await setAppMode('customer');
       router.replace('/(authenticated)/(customer)/wallet');
     } catch (error) {
