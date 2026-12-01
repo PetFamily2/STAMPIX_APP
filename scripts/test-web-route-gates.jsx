@@ -17,6 +17,8 @@ const state = {
   params: {},
   draft: null,
 };
+const replacements = [];
+const router = { replace: (href) => replacements.push(href) };
 const host = (name) => (props) =>
   React.createElement(name, props, props.children);
 const Stack = host('stack');
@@ -35,11 +37,12 @@ mock.module('expo-router', () => ({
   Slot: host('slot'),
   Stack,
   useLocalSearchParams: () => state.params,
+  useGlobalSearchParams: () => state.params,
   useSegments: () => state.segments,
   usePathname: () =>
     '/' +
     state.segments.filter((segment) => !segment.startsWith('(')).join('/'),
-  useRouter: () => ({ replace() {} }),
+  useRouter: () => router,
 }));
 mock.module('convex/react', () => ({
   useConvexAuth: () => state.auth,
@@ -194,6 +197,29 @@ for (const platform of ['ios', 'android']) {
   await check(Business, 'native-companion');
   await check(Staff, 'native-companion');
 }
+const savedIntent = new Map();
+globalThis.window = {
+  sessionStorage: {
+    getItem: (key) => savedIntent.get(key) ?? null,
+    setItem: (key, value) => savedIntent.set(key, value),
+    removeItem: (key) => savedIntent.delete(key),
+  },
+};
+state.platform = 'web';
+state.user = { _id: 'marketing-customer', customerOnboardedAt: 1 };
+state.session = { activeMode: 'customer', businesses: [] };
+state.segments = ['(auth)', 'sign-up'];
+state.params = { intent: 'business', plan: 'premium', period: 'monthly' };
+await check(Auth, 'redirect', wallet);
+state.segments = ['(authenticated)', '(customer)', 'wallet'];
+state.params = {};
+replacements.length = 0;
+await check(Authenticated, 'view');
+assert.deepEqual(replacements, ['/(authenticated)/merchant/onboarding']);
+state.user = { _id: 'other-customer', customerOnboardedAt: 1 };
+replacements.length = 0;
+await check(Authenticated, 'view');
+assert.deepEqual(replacements, []);
 // biome-ignore lint/suspicious/noConsole: fixture verification count only.
 console.log(
   `Rendered Web route gates passed (${checked} cases; no backend connection).`
