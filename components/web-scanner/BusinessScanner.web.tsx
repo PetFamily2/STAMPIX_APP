@@ -8,6 +8,10 @@ import {
   WebScannerCommands,
 } from '../../lib/web-scanner/command';
 import {
+  type HeldQr,
+  noteContinuousQr,
+} from '../../lib/web-scanner/continuousScan';
+import {
   attachCameraLifecycle,
   WebQrController,
 } from '../../lib/web-scanner/controller';
@@ -49,7 +53,7 @@ export default function BusinessScanner(props: {
   const camera = useRef<WebQrController | null>(null);
   const commands = useRef<WebScannerCommands | null>(null);
   const lockLease = useRef<Promise<void>>(Promise.resolve());
-  const recentQr = useRef<{ value: string; until: number } | null>(null);
+  const heldQr = useRef<HeldQr | null>(null);
   const autoStamp = useRef<string | null>(null);
   const resetScan = useRef<(() => boolean) | null>(null);
   const [cameraSaved, setCameraSaved] = useState(() =>
@@ -204,6 +208,14 @@ export default function BusinessScanner(props: {
               },
             });
             commands.current = engine;
+            const look = (qr: string | null) =>
+              noteContinuousQr({
+                qr,
+                now: Date.now(),
+                phase: engine.state.phase,
+                canStartScan: current.current.canStartScan !== false,
+                held: heldQr.current,
+              });
             resetScan.current = () => {
               if (!engine.reset()) return false;
               try {
@@ -227,6 +239,13 @@ export default function BusinessScanner(props: {
               isVisible: () => document.visibilityState === 'visible',
               capture: createFrameCapture(element),
               createDecoder: makeDecoder,
+              acceptDecode: () => {
+                const decision = look(qrReference);
+                if (decision.action === 'ignore') {
+                  heldQr.current = decision.held;
+                }
+                return decision.action === 'decode';
+              },
               onState: (next) => {
                 if (disposed) return;
                 setCameraState(next);
@@ -234,28 +253,21 @@ export default function BusinessScanner(props: {
                 if (next.status === 'locked' && qrReference) {
                   const data = qrReference;
                   qrReference = null;
-                  if (current.current.canStartScan === false || !data) return;
-                  const now = Date.now();
-                  if (
-                    recentQr.current?.value === data &&
-                    now < recentQr.current.until
-                  ) {
+                  const decision = look(data);
+                  if (decision.action !== 'decode') {
+                    heldQr.current = decision.held;
                     capture.continueScanning();
                     return;
                   }
-                  const phase = engine.state.phase;
-                  if (phase === 'SUCCESS' || phase === 'ERROR') {
-                    if (!resetScan.current?.()) {
-                      capture.continueScanning();
-                      return;
-                    }
-                  }
-                  if (!['IDLE', 'CAMERA_READY'].includes(engine.state.phase)) {
+                  if (decision.reset && !resetScan.current?.()) {
+                    // Keep the code held so a failed reset cannot stamp every frame.
+                    heldQr.current = decision.held;
                     capture.continueScanning();
                     return;
                   }
-                  recentQr.current = { value: data, until: now + 30_000 };
+                  heldQr.current = decision.held;
                   void engine.decode(data);
+                  capture.continueScanning();
                 }
               },
             });
@@ -370,7 +382,7 @@ export default function BusinessScanner(props: {
     void commands.current?.action('stamp');
   }, [state.phase, state.session]);
   useEffect(() => {
-    if (state.phase !== 'SUCCESS' && state.phase !== 'ERROR') return;
+    if (!['SUCCESS', 'ERROR', 'OFFLINE'].includes(state.phase)) return;
     camera.current?.continueScanning();
   }, [state.phase]);
   const ready = state.phase === 'READY_FOR_ACTION';

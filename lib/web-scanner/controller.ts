@@ -17,6 +17,8 @@ type ScannerDependencies = {
   capture: () => QrFrame | null;
   createDecoder: () => Decoder;
   onState: (state: ScannerState) => void;
+  /** Return false to keep decoding this frame without locking or notifying. */
+  acceptDecode?: () => boolean;
   now?: () => number;
   schedule?: (
     callback: () => void,
@@ -240,6 +242,7 @@ export class WebQrController {
   }
 
   private schedule(generation: number, delay: number) {
+    this.clearTimer(this.timer);
     this.timer = this.setTimer(() => void this.scan(generation), delay);
   }
 
@@ -280,7 +283,13 @@ export class WebQrController {
             return;
           }
           if (result) {
-            // Keep the live preview. Only the decode loop pauses until the next customer.
+            if (this.deps.acceptDecode && !this.deps.acceptDecode()) {
+              // Same code still in frame, or the command cannot take a customer.
+              // Keep the open camera and the same decode loop.
+              this.schedule(generation, decodeDelay(this.now() - started));
+              return;
+            }
+            // Keep the live preview. Only this decode loop pauses until resume.
             this.locked = true;
             this.wanted = true;
             this.clearTimer(this.timer);
@@ -325,17 +334,21 @@ export class WebQrController {
 
   /** Resume decoding on the open camera. Opens a new stream only if the old one ended. */
   continueScanning() {
-    if (this.disposed || !this.deps.isVisible()) {
+    if (this.disposed) {
+      return;
+    }
+    // Release the lock even when the page is hidden, so a later foreground
+    // resume is not stuck after success or failure.
+    this.locked = false;
+    this.wanted = true;
+    if (!this.deps.isVisible()) {
       return;
     }
     const track = this.stream?.getVideoTracks()[0];
     if (!this.stream || !track || track.readyState === 'ended') {
-      this.locked = false;
       void this.start(this.state.selectedCamera);
       return;
     }
-    this.locked = false;
-    this.wanted = true;
     this.lastFrameTime = -1;
     this.lastProgress = this.now();
     this.sessionStarted = this.now();
