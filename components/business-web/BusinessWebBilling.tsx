@@ -25,6 +25,10 @@ import {
   PLAN_ORDER,
   planConfig,
 } from '@/lib/billing/productionContract';
+import {
+  DAILY_PRICE_NOTE,
+  estimatedDailyPrice,
+} from '@/lib/billing/dailyPrice';
 import { rememberPendingSumitCheckout } from '@/lib/billing/sumitWebReturn';
 import { WEB_TAX_POLICY } from '@/lib/billing/webTaxPolicy';
 import { BUSINESS_WEB_TOKENS as TOKENS } from '@/lib/design/businessWebTokens';
@@ -383,6 +387,7 @@ export function BusinessWebBilling({
         <Text style={styles.yearlyNote}>{YEARLY_COPY}</Text>
       ) : null}
 
+      <Text style={styles.taxLine}>{DAILY_PRICE_NOTE}</Text>
       <View accessibilityRole="radiogroup" style={styles.planList}>
         {visiblePlans.map((plan) => {
           const definition = planConfig[plan];
@@ -424,6 +429,9 @@ export function BusinessWebBilling({
                 </Text>
                 <Text style={styles.pricePeriod}>
                   {displayedBillingPeriod === 'monthly' ? 'לחודש' : 'לשנה'}
+                </Text>
+                <Text style={styles.pricePeriod}>
+                  כ־{estimatedDailyPrice(price, displayedBillingPeriod)} ₪ ליום
                 </Text>
               </View>
               {selected ? (
