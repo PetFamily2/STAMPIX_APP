@@ -89,11 +89,20 @@ export function BusinessWebBilling({
   businessNameOverride,
   mode = 'management',
   onBeforeCheckout,
+  initialOffer,
+  onOfferChange,
+  onCheckoutStarted,
 }: {
   businessIdOverride?: Id<'businesses'>;
   businessNameOverride?: string;
   mode?: 'management' | 'onboarding';
   onBeforeCheckout?: () => Promise<void>;
+  initialOffer?: { plan: BusinessPlan; period: BillingPeriod };
+  onOfferChange?: (offer: {
+    plan: BusinessPlan;
+    period: BillingPeriod;
+  }) => void;
+  onCheckoutStarted?: (checkoutId: string) => void;
 } = {}) {
   const active = useActiveBusiness();
   const activeBusinessId = businessIdOverride ?? active.activeBusinessId;
@@ -123,8 +132,12 @@ export function BusinessWebBilling({
     api.businessBilling.getCheckoutAvailability,
     activeBusinessId && isOwner ? { businessId: activeBusinessId } : 'skip'
   );
-  const [billingPeriod, setBillingPeriod] = useState<BillingPeriod>('yearly');
-  const [planChoice, setPlanChoice] = useState<BusinessPlan | null>(null);
+  const [billingPeriod, setBillingPeriod] = useState<BillingPeriod>(
+    initialOffer?.period ?? 'yearly'
+  );
+  const [planChoice, setPlanChoice] = useState<BusinessPlan | null>(
+    initialOffer?.plan ?? null
+  );
   const [pendingPlan, setPendingPlan] = useState<BusinessPlan | null>(null);
   const [actionError, setActionError] = useState('');
   const [showTerms, setShowTerms] = useState(false);
@@ -157,6 +170,7 @@ export function BusinessWebBilling({
         typeof result.paymentPageLink === 'string'
       ) {
         rememberPendingSumitCheckout(result.checkoutId);
+        onCheckoutStarted?.(result.checkoutId);
         window.location.assign(result.paymentPageLink);
         return;
       }
@@ -363,7 +377,10 @@ export function BusinessWebBilling({
                 }}
                 disabled={hasCurrentPaidAccess}
                 key={period}
-                onPress={() => setBillingPeriod(period)}
+                onPress={() => {
+                  setBillingPeriod(period);
+                  onOfferChange?.({ plan: selectedPlan, period });
+                }}
                 style={[
                   styles.cadenceOption,
                   selected ? styles.cadenceOptionSelected : null,
@@ -403,7 +420,10 @@ export function BusinessWebBilling({
               accessibilityState={{ selected }}
               key={plan}
               nativeID={pulseYearlyPro ? 'yearly-pro-plan' : undefined}
-              onPress={() => setPlanChoice(plan)}
+              onPress={() => {
+                setPlanChoice(plan);
+                onOfferChange?.({ plan, period: billingPeriod });
+              }}
               style={({ pressed }) => [
                 styles.planRow,
                 selected ? styles.planRowSelected : null,

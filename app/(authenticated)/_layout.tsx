@@ -22,12 +22,23 @@ import {
 } from '@/lib/auth/postAuthRouting';
 import { isWebRoleRoutingEnabled } from '@/lib/auth/webRoleRouting';
 import { savePendingJoin } from '@/lib/deeplink/pendingJoin';
-import { getPendingStaffLink, isStaffLinkCode, rememberPendingStaffLink, staffLinkHref } from '@/lib/deeplink/pendingStaffLink';
+import {
+  getPendingStaffLink,
+  isStaffLinkCode,
+  rememberPendingStaffLink,
+  staffLinkHref,
+} from '@/lib/deeplink/pendingStaffLink';
 import { resolveAuthenticatedRouteGuard } from '@/lib/navigation/authenticatedRouteGuard';
 import { resolveWebAuthenticatedRouteGuard } from '@/lib/navigation/webAuthenticatedRouteGuard';
 import { isAdditionalBusinessFlow } from '@/lib/onboarding/businessOnboardingFlow';
 import { resolvePreviewModeFromParams } from '@/lib/previewMode';
 import { rtlScreenContentStyle } from '@/lib/rtl';
+import { BUSINESS_ONBOARDING_ROUTES } from '@/lib/onboarding/businessOnboardingFlow';
+import {
+  getMarketingAcquisition,
+  reconcileMarketingAccount,
+  startMarketingAcquisition,
+} from '@/lib/onboarding/marketingAcquisition';
 
 export default function AuthenticatedLayout() {
   const { isAuthenticated, isLoading } = useConvexAuth();
@@ -96,6 +107,54 @@ export default function AuthenticatedLayout() {
   const lastRedirectRef = useRef<string | null>(null);
   const pendingJoinSaved = useRef(false);
 
+  const marketing =
+    Platform.OS === 'web' && !isPreviewMode
+      ? getMarketingAcquisition(
+          user?._id,
+          defaultBusinessOnboardingDraft?.businessId,
+          flow
+        )
+      : null;
+  const stayInMarketingOnboarding = Boolean(
+    marketing && isMerchantOnboardingRoute && user?.businessOnboardedAt == null
+  );
+  useEffect(() => {
+    if (
+      Platform.OS !== 'web' ||
+      !user?._id ||
+      !isAuthenticated ||
+      isPreviewMode
+    )
+      return;
+    reconcileMarketingAccount(user._id);
+    if (
+      !segmentStrings.includes('wallet') ||
+      user.customerOnboardedAt == null ||
+      sessionContext == null ||
+      isBusinessOnboardingLoading ||
+      getPendingStaffLink()
+    )
+      return;
+    if (
+      startMarketingAcquisition(user._id, {
+        hasBusiness:
+          user.businessOnboardedAt != null ||
+          (sessionContext.businesses?.length ?? 0) > 0,
+        hasDraft: defaultBusinessOnboardingDraft != null,
+      })
+    )
+      router.replace(BUSINESS_ONBOARDING_ROUTES.entry);
+  }, [
+    defaultBusinessOnboardingDraft,
+    isAuthenticated,
+    isBusinessOnboardingLoading,
+    isPreviewMode,
+    router,
+    segments,
+    sessionContext,
+    user,
+  ]);
+
   useEffect(() => {
     if (isPreviewMode) {
       return;
@@ -150,8 +209,11 @@ export default function AuthenticatedLayout() {
     if (resolution.status !== 'route') {
       return;
     }
-    if (Platform.OS === 'web' && user?.customerOnboardedAt != null &&
-        !currentSegments.includes('accept-invite')) {
+    if (
+      Platform.OS === 'web' &&
+      user?.customerOnboardedAt != null &&
+      !currentSegments.includes('accept-invite')
+    ) {
       const pending = getPendingStaffLink();
       if (pending) {
         safeReplace(staffLinkHref(pending));
@@ -160,6 +222,7 @@ export default function AuthenticatedLayout() {
     }
 
     if (Platform.OS === 'web') {
+      if (stayInMarketingOnboarding) return;
       const decision = resolveWebAuthenticatedRouteGuard({
         resolutionHref: resolution.href,
         segments: currentSegments,
@@ -195,6 +258,7 @@ export default function AuthenticatedLayout() {
     isAdditionalMerchantOnboarding,
     isBusinessOnboardingLoading,
     hasInProgressBusinessOnboarding,
+    stayInMarketingOnboarding,
   ]);
 
   useEffect(() => {
@@ -208,8 +272,13 @@ export default function AuthenticatedLayout() {
   }, [isAuthenticated, isPreviewMode, biz, ref, bref, src, camp]);
 
   useEffect(() => {
-    if (Platform.OS === 'web' && !isAuthenticated && !isPreviewMode &&
-        !isLoading && isStaffLinkCode(inviteCode)) {
+    if (
+      Platform.OS === 'web' &&
+      !isAuthenticated &&
+      !isPreviewMode &&
+      !isLoading &&
+      isStaffLinkCode(inviteCode)
+    ) {
       rememberPendingStaffLink(inviteCode);
       router.replace('/(auth)/sign-up');
     }
@@ -230,7 +299,7 @@ export default function AuthenticatedLayout() {
       'web',
       nativeRoutingResolution
     );
-    if (resolution.status === 'route') {
+    if (resolution.status === 'route' && !stayInMarketingOnboarding) {
       const decision = resolveWebAuthenticatedRouteGuard({
         resolutionHref: resolution.href,
         segments: segmentStrings,

@@ -3,11 +3,13 @@ import {
   type Href,
   Redirect,
   Slot,
+  useGlobalSearchParams,
   useLocalSearchParams,
   usePathname,
   useSegments,
 } from 'expo-router';
 import { Platform, StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
 
 import { FullScreenLoading } from '@/components/FullScreenLoading';
 import { useSessionContext, useUser } from '@/contexts/UserContext';
@@ -18,10 +20,18 @@ import {
   resolvePlatformPostAuthHref,
   resolvePostAuthRoute,
 } from '@/lib/auth/postAuthRouting';
-import { getPendingStaffLink, staffLinkHref } from '@/lib/deeplink/pendingStaffLink';
+import {
+  getPendingStaffLink,
+  staffLinkHref,
+} from '@/lib/deeplink/pendingStaffLink';
 import { canPaintPublicWelcome } from '@/lib/auth/publicWelcome';
 import { isWebRoleRoutingEnabled } from '@/lib/auth/webRoleRouting';
 import { isAdditionalBusinessFlow } from '@/lib/onboarding/businessOnboardingFlow';
+import {
+  captureMarketingOffer,
+  parseMarketingOffer,
+  reconcileMarketingAccount,
+} from '@/lib/onboarding/marketingAcquisition';
 import { resolvePreviewModeFromParams } from '@/lib/previewMode';
 import { rtlRouteContainerStyle } from '@/lib/rtl';
 
@@ -36,6 +46,37 @@ export default function AuthRoutesLayout() {
     map?: string;
     flow?: string;
   }>();
+  const { intent, plan, period } = useGlobalSearchParams();
+  const isSignup = Platform.OS === 'web' && pathname === '/sign-up';
+  const offer = parseMarketingOffer({ intent, plan, period });
+  const offerKey = offer ? `${offer.plan}:${offer.period}` : 'none';
+  const [capturedOffer, setCapturedOffer] = useState<string | null>(null);
+  useEffect(() => {
+    if (!isSignup) {
+      setCapturedOffer(null);
+      return;
+    }
+    if (isAuthLoading || (isAuthenticated && isUserLoading)) return;
+    captureMarketingOffer(
+      parseMarketingOffer({ intent, plan, period }),
+      user?._id ?? null
+    );
+    setCapturedOffer(offerKey);
+  }, [
+    isSignup,
+    isAuthLoading,
+    isAuthenticated,
+    isUserLoading,
+    intent,
+    plan,
+    period,
+    offerKey,
+    user?._id,
+  ]);
+  useEffect(() => {
+    if (Platform.OS === 'web' && !isSignup && user?._id)
+      reconcileMarketingAccount(user._id);
+  }, [isSignup, user?._id]);
 
   const segmentStrings = segments as string[];
   const webRoleRoutingEnabled = isWebRoleRoutingEnabled(Platform.OS);
@@ -95,6 +136,8 @@ export default function AuthRoutesLayout() {
     isAdditionalBusinessFlow: isAdditionalBusinessFlow(flow),
   });
 
+  if (isSignup && capturedOffer !== offerKey) return <FullScreenLoading />;
+
   if (
     Platform.OS === 'web' &&
     !webRoleRoutingEnabled &&
@@ -117,9 +160,10 @@ export default function AuthRoutesLayout() {
   }
 
   if (disposition.status === 'redirect') {
-    const pending = Platform.OS === 'web' && user?.customerOnboardedAt != null
-      ? getPendingStaffLink()
-      : null;
+    const pending =
+      Platform.OS === 'web' && user?.customerOnboardedAt != null
+        ? getPendingStaffLink()
+        : null;
     if (pending) return <Redirect href={staffLinkHref(pending) as Href} />;
     const href =
       Platform.OS === 'web' && platformPostAuthResolution.status === 'route'

@@ -8,6 +8,9 @@ import {
 } from '@/components/business-web/SumitReturnSurface';
 import { FullScreenLoading } from '@/components/FullScreenLoading';
 import { api } from '@/convex/_generated/api';
+import { useUser } from '@/contexts/UserContext';
+import { BUSINESS_ONBOARDING_ROUTES } from '@/lib/onboarding/businessOnboardingFlow';
+import { isMarketingCheckout } from '@/lib/onboarding/marketingAcquisition';
 import {
   forgetPendingSumitCheckout,
   isVerifiedActiveSumitResult,
@@ -17,13 +20,15 @@ import {
 
 export default function SumitSuccessReturnScreen() {
   const { isAuthenticated, isLoading } = useConvexAuth();
+  const { user } = useUser();
   const params = useLocalSearchParams<Record<string, string | string[]>>();
   const verifyPayment = useAction(api.sumitBilling.verifySUMITCheckoutPayment);
   const attemptedRef = useRef(false);
+  const pendingCheckoutRef = useRef(readPendingSumitCheckout());
   const [state, setState] = useState<SumitReturnState>('verifying');
 
   const identifiers = readSumitVerificationIdentifiers(params);
-  const checkoutId = identifiers?.checkoutId ?? readPendingSumitCheckout();
+  const checkoutId = identifiers?.checkoutId ?? pendingCheckoutRef.current;
   const paymentId = identifiers?.paymentId ?? null;
 
   useEffect(() => {
@@ -60,5 +65,14 @@ export default function SumitSuccessReturnScreen() {
   if (!isAuthenticated) {
     return <SumitReturnSurface state="reauthentication" />;
   }
-  return <SumitReturnSurface state={state} />;
+  return (
+    <SumitReturnSurface
+      state={state}
+      onboardingHref={
+        isMarketingCheckout(user?._id, checkoutId)
+          ? BUSINESS_ONBOARDING_ROUTES.entry
+          : undefined
+      }
+    />
+  );
 }
