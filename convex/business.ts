@@ -2176,6 +2176,17 @@ export const updateBusinessProfile = mutation({
   },
 });
 
+function normalizeLogoContentType(contentType: string | null | undefined) {
+  const base = (contentType ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
+  if (base === 'image/jpg' || base === 'image/pjpeg') {
+    return 'image/jpeg';
+  }
+  if (base === 'image/jpeg' || base === 'image/png' || base === 'image/webp') {
+    return base;
+  }
+  return null;
+}
+
 export const generateBusinessLogoUploadUrl = mutation({
   args: {
     businessId: v.id('businesses'),
@@ -2234,11 +2245,7 @@ export const setBusinessLogo = mutation({
       if (!metadata) {
         throw new Error('LOGO_FILE_MISSING');
       }
-      if (
-        metadata.contentType !== 'image/jpeg' &&
-        metadata.contentType !== 'image/png' &&
-        metadata.contentType !== 'image/webp'
-      ) {
+      if (!normalizeLogoContentType(metadata.contentType)) {
         throw new Error('LOGO_FILE_TYPE');
       }
       if (metadata.size > 2 * 1024 * 1024) {

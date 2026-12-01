@@ -57,6 +57,10 @@ import {
 } from '@/lib/onboarding/businessOnboardingFlow';
 import { useBusinessOnboardingDraftPersistence } from '@/lib/onboarding/useBusinessOnboardingDraftPersistence';
 import { flexDirection } from '@/lib/rtl';
+import {
+  describePickedImageFailure,
+  uploadPickedImage,
+} from '@/lib/uploads/pickedImageUpload';
 
 const TEXT = {
   title: 'יוצרים כרטיסיה',
@@ -274,43 +278,16 @@ export default function CreateProgramScreen() {
       }
       setIsUploadingImage(true);
 
-      // Expo provides the actual File on Web. Fetching its blob URL would
-      // require relaxing the site's connect-src policy.
-      const file =
-        Platform.OS === 'web'
-          ? asset.file
-          : await (await fetch(asset.uri)).blob();
-      if (!file || (Platform.OS === 'web' && file.size === 0)) {
-        setImageError(TEXT.imagePickFailed);
-        return;
-      }
-
       const { uploadUrl } = await generateProgramImageUploadUrl({ businessId });
-      const uploadResponse = await fetch(uploadUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': asset.mimeType || file.type || 'image/jpeg',
-        },
-        body: file,
-      });
-      if (!uploadResponse.ok) {
-        throw new Error('UPLOAD_FAILED');
-      }
-      const payload = (await uploadResponse.json()) as {
-        storageId?: Id<'_storage'>;
-      };
-      if (!payload.storageId) {
-        throw new Error('UPLOAD_FAILED');
-      }
-
+      const uploaded = await uploadPickedImage(uploadUrl, asset);
       if (currentScope.current !== scope) return;
       setProgramDraft((prev) => ({
         ...prev,
-        imageStorageId: payload.storageId ?? null,
+        imageStorageId: (uploaded.storageId as Id<'_storage'>) ?? null,
         imagePreviewUri: asset.uri,
       }));
-    } catch {
-      setImageError(TEXT.imageUploadFailed);
+    } catch (error) {
+      setImageError(describePickedImageFailure(error, TEXT.imageUploadFailed));
     } finally {
       setIsUploadingImage(false);
     }

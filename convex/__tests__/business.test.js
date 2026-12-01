@@ -250,12 +250,47 @@ function createMockCtx({
             contentType: 'text/plain',
           };
         }
+        if (storageId === 'storage_logo_png') {
+          return {
+            storageId,
+            sha256: 'abc',
+            size: 1400,
+            contentType: 'image/png',
+          };
+        }
+        if (storageId === 'storage_logo_webp') {
+          return {
+            storageId,
+            sha256: 'abc',
+            size: 1600,
+            contentType: 'image/webp; charset=binary',
+          };
+        }
+        if (storageId === 'storage_logo_jpg') {
+          return {
+            storageId,
+            sha256: 'abc',
+            size: 1800,
+            contentType: 'image/jpg',
+          };
+        }
         return null;
       },
-      getUrl: async (storageId) =>
-        storageId === 'storage_logo'
-          ? 'https://files.example/business-logo.jpg'
-          : null,
+      getUrl: async (storageId) => {
+        if (storageId === 'storage_logo') {
+          return 'https://files.example/business-logo.jpg';
+        }
+        if (storageId === 'storage_logo_png') {
+          return 'https://files.example/business-logo.png';
+        }
+        if (storageId === 'storage_logo_webp') {
+          return 'https://files.example/business-logo.webp';
+        }
+        if (storageId === 'storage_logo_jpg') {
+          return 'https://files.example/business-logo-jpg.jpg';
+        }
+        return null;
+      },
     },
   };
 
@@ -739,6 +774,54 @@ describe('business profile settings and discovery filters', () => {
     ).rejects.toThrow('LOGO_FILE_TOO_LARGE');
     expect(state.businesses.get('business_1').logoUrl).toBe(
       'https://files.example/old.jpg'
+    );
+  });
+
+  test('business logo accepts png, webp and jpg content types and stays on that business', async () => {
+    const { ctx, state } = createMockCtx({
+      businesses: [
+        buildBusiness({ logoUrl: 'https://files.example/old.jpg' }),
+        buildBusiness({
+          _id: 'business_2',
+          ownerUserId: 'user_other',
+          externalId: 'biz-ext-2',
+          name: 'Other Business',
+          logoUrl: 'https://files.example/other.jpg',
+        }),
+      ],
+      users: [buildUser(), buildUser({ _id: 'user_other' })],
+    });
+
+    const png = await setBusinessLogo._handler(ctx, {
+      businessId: 'business_1',
+      storageId: 'storage_logo_png',
+    });
+    const webp = await setBusinessLogo._handler(ctx, {
+      businessId: 'business_1',
+      expectedUpdatedAt: png.updatedAt,
+      storageId: 'storage_logo_webp',
+    });
+    const jpg = await setBusinessLogo._handler(ctx, {
+      businessId: 'business_1',
+      expectedUpdatedAt: webp.updatedAt,
+      storageId: 'storage_logo_jpg',
+    });
+
+    expect(png.logoUrl).toBe('https://files.example/business-logo.png');
+    expect(webp.logoUrl).toBe('https://files.example/business-logo.webp');
+    expect(jpg.logoUrl).toBe('https://files.example/business-logo-jpg.jpg');
+    expect(state.businesses.get('business_1').name).toBe('Test Business');
+    expect(state.businesses.get('business_2').logoUrl).toBe(
+      'https://files.example/other.jpg'
+    );
+    await expect(
+      setBusinessLogo._handler(ctx, {
+        businessId: 'business_2',
+        storageId: 'storage_logo',
+      })
+    ).rejects.toThrow('NOT_AUTHORIZED');
+    expect(state.businesses.get('business_2').logoUrl).toBe(
+      'https://files.example/other.jpg'
     );
   });
 

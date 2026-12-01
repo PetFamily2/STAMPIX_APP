@@ -66,6 +66,10 @@ import { safeBack } from '@/lib/navigation';
 import { businessHref } from '@/lib/navigation/businessHref';
 import { rtlBaseView, tw } from '@/lib/rtl';
 import { openSubscriptionComparison } from '@/lib/subscription/upgradeNavigation';
+import {
+  describePickedImageFailure,
+  uploadPickedImage,
+} from '@/lib/uploads/pickedImageUpload';
 
 type ProgramLifecycle = 'draft' | 'active' | 'archived';
 
@@ -461,30 +465,14 @@ export default function ProgramDetailsScreen() {
       const { uploadUrl } = await generateProgramImageUploadUrl({
         businessId: selectedBusinessId,
       });
-      const fileResponse = await fetch(asset.uri);
-      const blob = await fileResponse.blob();
-      const uploadResponse = await fetch(uploadUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': asset.mimeType ?? 'image/jpeg',
-        },
-        body: blob,
-      });
-      if (!uploadResponse.ok) {
-        throw new Error('UPLOAD_FAILED');
-      }
-
-      const payload = (await uploadResponse.json()) as {
-        storageId?: Id<'_storage'>;
-      };
-      if (!payload.storageId) {
-        throw new Error('UPLOAD_FAILED');
-      }
-
-      setImageStorageId(payload.storageId);
+      const uploaded = await uploadPickedImage(uploadUrl, asset);
+      setImageStorageId(uploaded.storageId as Id<'_storage'>);
       setUploadedImageUri(asset.uri);
-    } catch {
-      Alert.alert(TEXT.errorTitle, TEXT.imageUploadFailed);
+    } catch (error) {
+      Alert.alert(
+        TEXT.errorTitle,
+        describePickedImageFailure(error, TEXT.imageUploadFailed)
+      );
     } finally {
       setIsUploadingImage(false);
     }
