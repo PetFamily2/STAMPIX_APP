@@ -5,7 +5,12 @@ export const SAME_QR_COOLDOWN_MS = 30_000;
 /** Sightings of the same code closer than this are still one presentation. */
 export const QR_PRESENT_MS = 8_000;
 
-export type HeldQr = { value: string; seen: number; acceptAfter: number };
+export type HeldQr = {
+  value: string;
+  seen: number;
+  acceptAfter: number;
+  absentSince?: number | null;
+};
 
 const RESET_PHASES: Phase[] = ['SUCCESS', 'ERROR', 'OFFLINE'];
 const READY_PHASES: Phase[] = ['IDLE', 'CAMERA_READY'];
@@ -30,14 +35,27 @@ export function noteContinuousQr(input: {
 }): ContinuousDecision {
   const qr = input.qr && input.qr.length > 0 ? input.qr : null;
   if (!qr) {
-    return { held: input.held, action: 'ignore', reset: false };
+    if (!input.held) {
+      return { held: null, action: 'ignore', reset: false };
+    }
+    return {
+      held: {
+        ...input.held,
+        absentSince: input.held.absentSince ?? input.now,
+      },
+      action: 'ignore',
+      reset: false,
+    };
   }
-  if (input.held?.value === qr) {
-    const stillPresent = input.now - input.held.seen < QR_PRESENT_MS;
-    const cooling = input.now < input.held.acceptAfter;
-    if (stillPresent || cooling) {
+  if (input.held) {
+    const left =
+      typeof input.held.absentSince === 'number' &&
+      input.now - input.held.absentSince >= QR_PRESENT_MS;
+    const cooled = input.now >= input.held.acceptAfter;
+    // A refreshed customer token is a new string while the phone is still in frame.
+    if (!left || !cooled) {
       return {
-        held: { ...input.held, seen: input.now },
+        held: { ...input.held, seen: input.now, absentSince: null },
         action: 'ignore',
         reset: false,
       };

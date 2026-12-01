@@ -267,7 +267,6 @@ export default function BusinessScanner(props: {
                   }
                   heldQr.current = decision.held;
                   void engine.decode(data);
-                  capture.continueScanning();
                 }
               },
             });
@@ -494,6 +493,11 @@ export default function BusinessScanner(props: {
           {state.phase === 'ERROR' ? (
             <p role="alert">{scannerErrorLabel(state.code)}</p>
           ) : null}
+          {state.phase === 'UNKNOWN_OUTCOME' ? (
+            <p role="alert">
+              הפעולה נשלחה. בודקים אם נשמרה לפני סריקה נוספת.
+            </p>
+          ) : null}
           {scannerNeedsSubscription(state.code) && state.phase === 'ERROR' ? (
             props.canManageSubscription && props.onManageSubscription ? (
               <button
@@ -628,7 +632,9 @@ export default function BusinessScanner(props: {
                 נסו שוב
               </button>
             ) : null}
-            {state.phase !== 'IDLE' || cameraActive ? (
+            {!success &&
+            state.phase !== 'UNKNOWN_OUTCOME' &&
+            (state.phase !== 'IDLE' || cameraActive) ? (
               <button
                 type="button"
                 disabled={busy || !!blocked || requestingCamera}
