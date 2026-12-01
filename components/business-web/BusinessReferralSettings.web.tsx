@@ -61,7 +61,7 @@ import {
   referralDraftState,
   referralSaveBlocked,
 } from '@/lib/referrals/draftSafety';
-import { flexDirection } from '@/lib/rtl';
+import { flexDirection, selfStart } from '@/lib/rtl';
 import { openSubscriptionComparison } from '@/lib/subscription/upgradeNavigation';
 
 type RewardType = 'STAMP' | 'BENEFIT';
@@ -1418,7 +1418,7 @@ const webStyles = StyleSheet.create({
     ...nativeStyles.input,
     width: '100%',
     maxWidth: 360,
-    alignSelf: 'flex-end',
+    alignSelf: selfStart,
     minHeight: 48,
     borderColor: WEB.colors.borderStrong,
     backgroundColor: WEB.colors.elevatedSurface,
