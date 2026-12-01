@@ -170,7 +170,7 @@ export default function PwaRuntime() {
         setHeld('other');
       }
     };
-    const hadController = !!navigator.serviceWorker.controller;
+    let hadController = !!navigator.serviceWorker.controller;
     let reloaded = false;
     const reloadWhenSafe = () => {
       if (disposed || reloaded || !hadController) {
@@ -203,6 +203,12 @@ export default function PwaRuntime() {
       setApplying(false);
       setHeld(null);
       setWaiting(null);
+      // The first install can claim an already open page. Keep that page in
+      // the normal update path for the next controller without reloading now.
+      if (!hadController && navigator.serviceWorker.controller) {
+        hadController = true;
+        return;
+      }
       reloadWhenSafe();
     };
     window.addEventListener('online', onOnline);
