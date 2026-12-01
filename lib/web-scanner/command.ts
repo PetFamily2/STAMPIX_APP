@@ -428,4 +428,27 @@ export class WebScannerCommands {
     this.deps.onState(this.state);
     return true;
   }
+  /** Put a confirmed receipt back without touching an in-flight command. */
+  restoreUndo(session: Receipt, receipt: Receipt) {
+    if (this.busy || this.blocked || !session || !receipt) return false;
+    if (
+      ![
+        'IDLE',
+        'CAMERA_READY',
+        'READY_FOR_ACTION',
+        'ERROR',
+        'OFFLINE',
+      ].includes(this.state.phase)
+    )
+      return false;
+    this.state = {
+      phase: 'SUCCESS',
+      code: null,
+      session,
+      receipt,
+      operation: null,
+    };
+    this.deps.onState(this.state);
+    return true;
+  }
 }

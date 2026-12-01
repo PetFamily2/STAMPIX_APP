@@ -1,15 +1,18 @@
 import type { Phase } from './command';
 
-/** Ignore the same QR while it stays in frame, and for a short cooldown after it leaves. */
+/** Same verified customer cannot be punched again until this window ends. */
 export const SAME_QR_COOLDOWN_MS = 30_000;
-/** Sightings of the same code closer than this are still one presentation. */
+/** An identical code seen again inside this gap is still the same presentation. */
 export const QR_PRESENT_MS = 8_000;
+/** Empty frames longer than this mean the previous code left. Not the success timer. */
+export const CUSTOMER_HANDOFF_MS = 1_500;
 
 export type HeldQr = {
   value: string;
   seen: number;
   acceptAfter: number;
   absentSince?: number | null;
+  customerId?: string | null;
 };
 
 const RESET_PHASES: Phase[] = ['SUCCESS', 'ERROR', 'OFFLINE'];
@@ -21,10 +24,31 @@ export type ContinuousDecision = {
   reset: boolean;
 };
 
+function awayFor(held: HeldQr, now: number, gap: number) {
+  return (
+    typeof held.absentSince === 'number' && now - held.absentSince >= gap
+  );
+}
+
+/** The success timer does not apply to a different verified customer. */
+export function sameCustomerStillProtected(input: {
+  heldCustomerId: string | null;
+  resolvedCustomerId: string | null;
+  now: number;
+  acceptAfter: number;
+}) {
+  return (
+    !!input.heldCustomerId &&
+    input.heldCustomerId === input.resolvedCustomerId &&
+    input.now < input.acceptAfter
+  );
+}
+
 /**
  * Decides whether a detected QR may start a resolve.
  * Redeem confirmation, in-flight commands and an unknown outcome never start one.
- * The same code cannot start another one until it leaves the frame and the cooldown ends.
+ * A rotating token is not a new customer. A code that appears after the previous
+ * one left can be resolved immediately; the success timer is not that gate.
  */
 export function noteContinuousQr(input: {
   qr: string | null;
@@ -47,13 +71,20 @@ export function noteContinuousQr(input: {
       reset: false,
     };
   }
-  if (input.held) {
-    const left =
-      typeof input.held.absentSince === 'number' &&
-      input.now - input.held.absentSince >= QR_PRESENT_MS;
-    const cooled = input.now >= input.held.acceptAfter;
-    // A refreshed customer token is a new string while the phone is still in frame.
-    if (!left || !cooled) {
+  if (input.held && qr === input.held.value) {
+    const returned =
+      awayFor(input.held, input.now, QR_PRESENT_MS) &&
+      input.now >= input.held.acceptAfter;
+    if (!returned) {
+      return {
+        held: { ...input.held, seen: input.now, absentSince: null },
+        action: 'ignore',
+        reset: false,
+      };
+    }
+  } else if (input.held && qr !== input.held.value) {
+    // A new string while the previous code never left is a refreshed token.
+    if (!awayFor(input.held, input.now, CUSTOMER_HANDOFF_MS)) {
       return {
         held: { ...input.held, seen: input.now, absentSince: null },
         action: 'ignore',
@@ -72,7 +103,9 @@ export function noteContinuousQr(input: {
     held: {
       value: qr,
       seen: input.now,
-      acceptAfter: input.now + SAME_QR_COOLDOWN_MS,
+      acceptAfter: input.held?.acceptAfter ?? input.now + SAME_QR_COOLDOWN_MS,
+      absentSince: null,
+      customerId: input.held?.customerId ?? null,
     },
     action: 'decode',
     reset,

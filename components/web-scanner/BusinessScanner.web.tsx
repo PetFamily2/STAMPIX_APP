@@ -9,7 +9,9 @@ import {
 } from '../../lib/web-scanner/command';
 import {
   type HeldQr,
+  SAME_QR_COOLDOWN_MS,
   noteContinuousQr,
+  sameCustomerStillProtected,
 } from '../../lib/web-scanner/continuousScan';
 import {
   attachCameraLifecycle,
@@ -54,6 +56,12 @@ export default function BusinessScanner(props: {
   const commands = useRef<WebScannerCommands | null>(null);
   const lockLease = useRef<Promise<void>>(Promise.resolve());
   const heldQr = useRef<HeldQr | null>(null);
+  const parkedUndo = useRef<{
+    session: Record<string, any>;
+    receipt: Record<string, any>;
+    runtimeId: string;
+  } | null>(null);
+  const restoreParked = useRef<(() => boolean) | null>(null);
   const autoStamp = useRef<string | null>(null);
   const resetScan = useRef<(() => boolean) | null>(null);
   const [cameraSaved, setCameraSaved] = useState(() =>
@@ -208,6 +216,12 @@ export default function BusinessScanner(props: {
               },
             });
             commands.current = engine;
+            restoreParked.current = () => {
+              const parked = parkedUndo.current;
+              if (!parked) return false;
+              scope.runtimeId = parked.runtimeId;
+              return engine.restoreUndo(parked.session, parked.receipt);
+            };
             const look = (qr: string | null) =>
               noteContinuousQr({
                 qr,
@@ -259,6 +273,18 @@ export default function BusinessScanner(props: {
                     capture.continueScanning();
                     return;
                   }
+                  if (
+                    decision.reset &&
+                    engine.state.phase === 'SUCCESS' &&
+                    engine.state.session &&
+                    engine.state.receipt
+                  ) {
+                    parkedUndo.current = {
+                      session: engine.state.session,
+                      receipt: engine.state.receipt,
+                      runtimeId: scope.runtimeId,
+                    };
+                  }
                   if (decision.reset && !resetScan.current?.()) {
                     // Keep the code held so a failed reset cannot stamp every frame.
                     heldQr.current = decision.held;
@@ -304,6 +330,7 @@ export default function BusinessScanner(props: {
       commands.current?.invalidate();
       commands.current = null;
       resetScan.current = null;
+      restoreParked.current = null;
       releaseLock?.();
       window.removeEventListener('online', onNetwork);
       window.removeEventListener('offline', onNetwork);
@@ -372,11 +399,45 @@ export default function BusinessScanner(props: {
     props.businessId,
   ]);
   useEffect(() => {
+    if (state.phase !== 'SUCCESS') return;
+    const parked = parkedUndo.current;
+    if (
+      parked &&
+      state.receipt &&
+      parked.receipt.eventId !== state.receipt.eventId
+    ) {
+      parkedUndo.current = null;
+    }
+    const id = state.session?.customerUserId;
+    if (!id || !heldQr.current || heldQr.current.customerId === String(id)) return;
+    heldQr.current = {
+      ...heldQr.current,
+      customerId: String(id),
+      acceptAfter: Date.now() + SAME_QR_COOLDOWN_MS,
+    };
+  }, [state.phase, state.session, state.receipt]);
+  useEffect(() => {
     if (state.phase !== 'READY_FOR_ACTION' || !state.session) return;
+    const resolvedId = state.session.customerUserId
+      ? String(state.session.customerUserId)
+      : null;
+    if (
+      sameCustomerStillProtected({
+        heldCustomerId: heldQr.current?.customerId ?? null,
+        resolvedCustomerId: resolvedId,
+        now: Date.now(),
+        acceptAfter: heldQr.current?.acceptAfter ?? 0,
+      })
+    ) {
+      restoreParked.current?.();
+      camera.current?.continueScanning();
+      return;
+    }
     if (state.session.resolution === 'REDEEM_AVAILABLE') return;
     const sessionId = String(state.session.scanSessionId ?? '');
     if (!sessionId || autoStamp.current === sessionId) return;
     autoStamp.current = sessionId;
+    parkedUndo.current = null;
     navigator.vibrate?.(80);
     void commands.current?.action('stamp');
   }, [state.phase, state.session]);
