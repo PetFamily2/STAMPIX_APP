@@ -56,11 +56,11 @@ async function activateIfUnanimous(current) {
     type: 'window',
     includeUncontrolled: true,
   });
-  if (current && clients.every((client) => current.safe.has(client.id))) {
-    await self.skipWaiting();
-  }
-  if (audit === current) {
-    audit = null;
+  if (audit !== current) return;
+  audit = null;
+  if (clients.every((client) => current.safe.has(client.id))) {
+    // Activation can complete only after the message event is released.
+    void self.skipWaiting().catch(() => {});
   }
 }
 self.addEventListener('message', (event) => {
