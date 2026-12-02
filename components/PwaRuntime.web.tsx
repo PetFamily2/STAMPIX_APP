@@ -135,8 +135,9 @@ export default function PwaRuntime() {
         safe: safeNow.current(),
       };
       void navigator.serviceWorker.getRegistration().then((next) => {
+        // The retiring worker has no vote to collect. Messaging it restarts
+        // work Chromium may need to drain before it activates the replacement.
         next?.waiting?.postMessage(payload);
-        next?.active?.postMessage(payload);
       });
     };
     const channel =
@@ -151,7 +152,6 @@ export default function PwaRuntime() {
     channel?.addEventListener('message', onChannel);
     const message = (event: MessageEvent) => {
       if (event.data?.type === 'CHECK_UPDATE_SAFE') {
-        answerSafety(event.data.nonce);
         event.source?.postMessage({
           type: 'UPDATE_SAFETY',
           nonce: event.data.nonce,
@@ -230,7 +230,7 @@ export default function PwaRuntime() {
           const worker = next.installing;
           worker?.addEventListener('statechange', () => {
             if (worker.state === 'installed') {
-              publishWaiting(next.waiting);
+              publishWaiting(worker);
             }
           });
         });
