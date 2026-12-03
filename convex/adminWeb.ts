@@ -3,6 +3,7 @@ import { query } from './_generated/server';
 import { requireCurrentUser } from './guards';
 
 const LIST_LIMIT = 12;
+const ADMIN_SEARCH_LIMIT = 20;
 
 async function requireSystemAdmin(ctx: any) {
   const user = await requireCurrentUser(ctx);
@@ -198,34 +199,28 @@ export const searchBusinesses = query({
           .withIndex('by_ownerUserId', (q: any) =>
             q.eq('ownerUserId', owner._id)
           )
-          .collect();
+          .take(ADMIN_SEARCH_LIMIT);
         for (const business of owned) {
           await add(business);
         }
       }
     }
 
-    const recent = await ctx.db.query('businesses').order('desc').take(200);
-    for (const business of recent) {
-      const haystack = [
-        business.name,
-        business.externalId,
-        business.businessPublicId,
-        business.joinCode,
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLocaleLowerCase('he-IL');
-      if (haystack.includes(lower)) {
+    if (matches.size < ADMIN_SEARCH_LIMIT) {
+      const named = await ctx.db
+        .query('businesses')
+        .withSearchIndex('search_public_name', (q) =>
+          q.search('name', normalized)
+        )
+        .take(ADMIN_SEARCH_LIMIT);
+      for (const business of named) {
         await add(business);
-      }
-      if (matches.size >= 20) {
-        break;
+        if (matches.size >= ADMIN_SEARCH_LIMIT) break;
       }
     }
 
     const summaries = [];
-    for (const business of [...matches.values()].slice(0, 20)) {
+    for (const business of [...matches.values()].slice(0, ADMIN_SEARCH_LIMIT)) {
       summaries.push(await readAdminBusinessSummary(ctx, business));
     }
     return summaries;
