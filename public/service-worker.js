@@ -1,6 +1,32 @@
 /* Public static assets only. No API cache, offline write queue, Sync or credentials. */
 const CACHE = 'stampaix-public-rc-v1';
-const PUBLIC = ['/pwa/offline.html', '/pwa/icon.png', '/manifest.webmanifest'];
+const OFFLINE = '/pwa/offline.html';
+const PUBLIC = [OFFLINE, '/pwa/icon.png', '/manifest.webmanifest'];
+
+function offlineNavigationResponse(cached) {
+  if (cached && !cached.redirected) return cached;
+  if (cached?.ok && cached.url) {
+    // Pages serves .html at a clean URL. A navigation cannot consume a
+    // response that still carries the redirect history from cache.addAll().
+    const target = new URL(cached.url);
+    if (
+      target.origin === self.location.origin &&
+      target.pathname === '/pwa/offline' &&
+      !target.search
+    ) {
+      const headers = new Headers(cached.headers);
+      // Fetch exposes an already decoded body stream.
+      headers.delete('Content-Encoding');
+      headers.delete('Content-Length');
+      return new Response(cached.body, {
+        status: cached.status,
+        statusText: cached.statusText,
+        headers,
+      });
+    }
+  }
+  return new Response('Offline', { status: 503 });
+}
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(PUBLIC)));
   // Activation waits for closed clients or an explicit unanimous safe-update handshake.
@@ -28,15 +54,15 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       (async () => {
         const cached = await caches.match(url.pathname);
+        if (cached && request.mode === 'navigate' && url.pathname === OFFLINE)
+          return offlineNavigationResponse(cached);
         return cached ?? fetch(request, { cache: 'no-store' });
       })()
     );
   } else if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request, { cache: 'no-store' }).catch(
-        async () =>
-          (await caches.match('/pwa/offline.html')) ??
-          new Response('Offline', { status: 503 })
+        async () => offlineNavigationResponse(await caches.match(OFFLINE))
       )
     );
   }
