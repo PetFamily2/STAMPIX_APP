@@ -964,6 +964,7 @@ const styles = StyleSheet.create({
     borderRadius: TOKENS.radii.sm,
     borderWidth: 1,
     color: TOKENS.colors.textPrimary,
+    fontFamily: 'Heebo',
     fontSize: 13,
     minHeight: 38,
     paddingHorizontal: 10,

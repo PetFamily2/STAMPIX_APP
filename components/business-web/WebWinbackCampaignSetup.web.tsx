@@ -5,7 +5,10 @@ import { useBusinessWebUnsavedChanges } from '@/components/business-web/Business
 import { api } from '@/convex/_generated/api';
 import { useActiveBusiness } from '@/hooks/useActiveBusiness';
 import { buildWebWinbackDraft } from '@/lib/campaigns/webWinbackDraft';
-import { BUSINESS_WEB_TOKENS as TOKENS } from '@/lib/design/businessWebTokens';
+import {
+  BUSINESS_WEB_TOKENS as TOKENS,
+  businessWebTypographyCss,
+} from '@/lib/design/businessWebTokens';
 
 export function WebWinbackCampaignSetup({
   requestedBusinessId,
@@ -18,12 +21,15 @@ export function WebWinbackCampaignSetup({
   const scopeMatches =
     !!activeBusinessId &&
     (!requestedBusinessId || requestedBusinessId === String(activeBusinessId));
+  const canView = activeBusiness?.capabilities?.access_campaigns === true;
   const campaigns = useQuery(
     api.campaigns.listManagementCampaignsByBusiness,
-    scopeMatches && activeBusinessId
+    scopeMatches && canView && activeBusinessId
       ? { businessId: activeBusinessId, deferLargeStats: true }
       : 'skip'
   );
+  const [showSettings, setShowSettings] = useState(false);
+  const [showExisting, setShowExisting] = useState(false);
   const [days, setDays] = useState('30');
   const [mode, setMode] = useState<'invite' | 'offer'>('invite');
   const [offer, setOffer] = useState('');
@@ -46,7 +52,7 @@ export function WebWinbackCampaignSetup({
       campaign.type === 'winback' && campaign.lifecycle !== 'archived'
   );
 
-  if (!scopeMatches) {
+  if (!scopeMatches || !canView) {
     return (
       <p role="alert" dir="rtl">
         בחרו את העסק שממנו נפתחה הגדרת הקמפיין. לא נוצרה טיוטה.
@@ -54,60 +60,30 @@ export function WebWinbackCampaignSetup({
     );
   }
 
+  let preview: ReturnType<typeof buildWebWinbackDraft> | null = null;
+  try {
+    preview = buildWebWinbackDraft({ days, mode, offer });
+  } catch {
+    // Invalid edited settings must be corrected before continuing.
+  }
   return (
     <section dir="rtl" className="sx-winback">
       <style>{`
-        .sx-winback{width:100%;max-width:760px;margin:auto;display:flex;flex-direction:column;gap:16px;color:${TOKENS.colors.textPrimary};font-family:Heebo,Arial,sans-serif}
+        .sx-winback{width:100%;max-width:560px;margin:auto;display:flex;flex-direction:column;gap:${TOKENS.space.md}px;color:${TOKENS.colors.textPrimary};font-family:Heebo,Arial,sans-serif;${businessWebTypographyCss('body')}}
         .sx-winback h1,.sx-winback h2,.sx-winback p{margin:0}
-        .sx-winback h1{font-size:22px}.sx-winback h2{font-size:18px}
-        .sx-winback p{line-height:1.6;color:${TOKENS.colors.textSecondary}}
-        .sx-winback form,.sx-winback aside{display:flex;flex-direction:column;gap:16px;background:${TOKENS.colors.elevatedSurface};padding:20px;border-radius:${TOKENS.radii.lg}px;border:1px solid ${TOKENS.colors.border}}
-        .sx-winback label{display:flex;flex-direction:column;gap:8px}.sx-winback input,.sx-winback textarea{font:inherit;padding:12px;min-height:48px;box-sizing:border-box;border:1px solid ${TOKENS.colors.borderStrong};border-radius:${TOKENS.radii.md}px;max-width:100%;background:${TOKENS.colors.elevatedSurface};color:${TOKENS.colors.textPrimary}}
-        .sx-winback button{font:600 16px Heebo,Arial,sans-serif;min-height:48px;padding:10px 16px;border-radius:${TOKENS.radii.md}px;border:1px solid ${TOKENS.colors.primary};background:${TOKENS.colors.elevatedSurface};color:${TOKENS.colors.primary};cursor:pointer}
+        .sx-winback h1{${businessWebTypographyCss('sectionTitle')}}.sx-winback h2{${businessWebTypographyCss('cardTitle')}}
+        .sx-winback p{${businessWebTypographyCss('body')}color:${TOKENS.colors.textSecondary}}
+        .sx-winback form,.sx-winback aside{display:flex;flex-direction:column;gap:${TOKENS.space.sm}px;background:${TOKENS.colors.elevatedSurface};padding:12px;border-radius:${TOKENS.radii.lg}px;border:1px solid ${TOKENS.colors.border}}
+        .sx-winback label{display:flex;flex-direction:column;gap:8px;${businessWebTypographyCss('label')}}.sx-winback input,.sx-winback textarea{font-family:inherit;font-size:16px;line-height:22px;font-weight:400;padding:12px;min-height:${TOKENS.control.height}px;box-sizing:border-box;border:1px solid ${TOKENS.colors.borderStrong};border-radius:${TOKENS.radii.md}px;max-width:100%;background:${TOKENS.colors.elevatedSurface};color:${TOKENS.colors.textPrimary}}
+        .sx-winback button{font-family:inherit;${businessWebTypographyCss('button')}min-height:${TOKENS.control.height}px;padding:10px 18px;border-radius:${TOKENS.radii.md}px;border:1.5px solid ${TOKENS.colors.primary};background:${TOKENS.colors.elevatedSurface};color:${TOKENS.colors.primary};cursor:pointer}
         .sx-winback button[type=submit]{background:${TOKENS.colors.primary};color:${TOKENS.colors.elevatedSurface}}
         .sx-winback button:disabled{opacity:.5;cursor:default}.sx-winback .choices{display:flex;flex-wrap:wrap;gap:8px}.sx-winback button[aria-pressed=true]{background:${TOKENS.colors.primarySubtle};border-width:2px}
+        .sx-winback .message-preview{background:${TOKENS.colors.primarySubtle};border-radius:${TOKENS.radii.md}px;padding:${TOKENS.space.md}px;display:flex;flex-direction:column;gap:6px}
+        .sx-winback .message-preview strong{${businessWebTypographyCss('label')}}
+        .sx-winback button.secondary-link{border:0;min-height:${TOKENS.control.quietHeight}px;padding:4px 8px}
         .sx-winback [role=alert]{color:${TOKENS.colors.danger}}
       `}</style>
-      <h1>קמפיין החזרת לקוחות</h1>
-      <p>
-        המערכת תאתר לקוחות לפי מספר הימים שתגדירו ללא פעילות בכרטיסייה. רק
-        לקוחות עם הסכמה לדיוור ייכללו בקהל.
-      </p>
-      <p>
-        הקמפיין מיועד לקבוצת לקוחות מתאימה בעסק, לא רק ללקוח שממנו הגעתם. לפני
-        הפעלה בדקו את אומדן הקהל בעורך.
-      </p>
-      {existing.length > 0 ? (
-        <aside>
-          <h2>כבר יש קמפייני החזרה בעסק</h2>
-          <p>אפשר לערוך קמפיין קיים במקום ליצור טיוטה נוספת.</p>
-          {existing.map(
-            (campaign: {
-              campaignId: string;
-              messageTitle?: string;
-              lifecycle: string;
-            }) => (
-              <button
-                key={campaign.campaignId}
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  router.push({
-                    pathname: '/business/campaign/[campaignId]',
-                    params: {
-                      campaignId: campaign.campaignId,
-                      businessId: String(activeBusinessId),
-                    },
-                  } as Href)
-                }
-              >
-                {campaign.messageTitle || 'קמפיין החזרה'} ·{' '}
-                {campaign.lifecycle === 'active' ? 'פעיל' : 'לא פעיל'} · לפתיחה
-              </button>
-            )
-          )}
-        </aside>
-      ) : null}
+      <h1>החזרת לקוחות</h1>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -138,7 +114,7 @@ export function WebWinbackCampaignSetup({
           inFlight.current = true;
           setBusy(true);
           setError('');
-          void createDraft({ businessId: activeBusinessId, ...draft })
+          void createDraft({ businessId: activeBusinessId, ...draft, reuseMatchingWinback: true })
             .then((result) => {
               if (alive.current) {
                 router.replace({
@@ -146,6 +122,7 @@ export function WebWinbackCampaignSetup({
                   params: {
                     campaignId: String(result.campaignId),
                     businessId: String(activeBusinessId),
+                    review: '1',
                   },
                 } as Href);
               }
@@ -165,10 +142,11 @@ export function WebWinbackCampaignSetup({
             });
         }}
       >
-        <h2>הכנת קמפיין החזרה חדש</h2>
-        {!canCreate ? (
-          <p role="alert">רק בעלים או מנהל עם הרשאה יכולים ליצור קמפיין.</p>
-        ) : null}
+        <h2>הזמנה לחזור</h2>
+        <p>לקוחות שלא ביקרו במשך {days || '—'} ימים. רק לקוחות עם הסכמה לדיוור.</p>
+        {preview ? <div className="message-preview"><strong>{preview.messageTitle}</strong><p>{preview.messageBody}</p></div> : <p>יש להשלים את ההגדרות.</p>}
+        <button className="secondary-link" type="button" disabled={busy || !canCreate} onClick={() => setShowSettings(!showSettings)}>{showSettings ? 'סגירת הגדרות' : 'שינוי הגדרות'}</button>
+        {showSettings ? <>
         <label>
           אחרי כמה ימים ללא פעילות?
           <input
@@ -218,25 +196,55 @@ export function WebWinbackCampaignSetup({
             />
           </label>
         ) : null}
-        <p>
-          ההצעה היא תוכן ההודעה; היא אינה מוסיפה חותמות או יוצרת זכאות להטבה
-          במערכת.
-        </p>
-        <p>
-          כאן תיווצר טיוטה בלבד. בעורך הבא בודקים את ההודעה והקהל ומפעילים בנפרד
-          את האוטומציה. לאחר הפעלה המערכת תבדוק חוסר פעילות לפי ההגדרה.
-        </p>
+        {mode === 'offer' ? <p>תוכן ההודעה בלבד; הטבה במערכת מוגדרת במסך האישור.</p> : null}
+        </> : null}
+        {!canCreate ? <p role="alert">אין הרשאה ליצור קמפיין.</p> : null}
+        <p>טיוטה בלבד. שליחה רק לאחר אישור.</p>
         {error ? <p role="alert">{error}</p> : null}
         {campaigns === undefined ? (
           <output>בודקים קמפיינים קיימים בעסק…</output>
         ) : null}
         <button
           type="submit"
-          disabled={busy || !canCreate || campaigns === undefined}
+          disabled={busy || !canCreate || campaigns === undefined || !preview}
         >
-          {busy ? 'יוצרים טיוטה…' : 'יצירת טיוטת קמפיין החזרה'}
+          {busy ? 'מכינים…' : 'המשך לאישור'}
         </button>
       </form>
+      {existing.length > 0 ? (
+        <aside>
+          <button type="button" onClick={() => setShowExisting(!showExisting)} disabled={busy}>{showExisting ? 'הסתרת קמפיינים קיימים' : `קמפיינים קיימים (${existing.length})`}</button>
+          {showExisting ? <>
+          {existing.map(
+            (campaign: {
+              campaignId: string;
+              messageTitle?: string;
+              lifecycle: string;
+            }) => (
+              <button
+                key={campaign.campaignId}
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  router.push({
+                    pathname: '/business/campaign/[campaignId]',
+                    params: {
+                      campaignId: campaign.campaignId,
+                      businessId: String(activeBusinessId),
+                      review: '1',
+                    },
+                  } as Href)
+                }
+              >
+                {campaign.messageTitle || 'קמפיין החזרה'} ·{' '}
+                {campaign.lifecycle === 'active' ? 'פעיל' : 'לא פעיל'} · לפתיחה
+              </button>
+            )
+          )}
+
+          </> : null}
+        </aside>
+      ) : null}
     </section>
   );
 }

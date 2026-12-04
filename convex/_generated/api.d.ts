@@ -89,6 +89,7 @@ import type * as lib_verifiedEmailAccountLink from "../lib/verifiedEmailAccountL
 import type * as lib_webAuthConfiguration from "../lib/webAuthConfiguration.js";
 import type * as loyaltyPrograms from "../loyaltyPrograms.js";
 import type * as manualQa from "../manualQa.js";
+import type * as managementCampaignMeasurement from "../managementCampaignMeasurement.js";
 import type * as memberships from "../memberships.js";
 import type * as migrations_auditLegacyBilling from "../migrations/auditLegacyBilling.js";
 import type * as migrations_auditManualSegmentDependencies from "../migrations/auditManualSegmentDependencies.js";
@@ -223,6 +224,7 @@ declare const fullApi: ApiFromModules<{
   "lib/webAuthConfiguration": typeof lib_webAuthConfiguration;
   loyaltyPrograms: typeof loyaltyPrograms;
   manualQa: typeof manualQa;
+  managementCampaignMeasurement: typeof managementCampaignMeasurement;
   memberships: typeof memberships;
   "migrations/auditLegacyBilling": typeof migrations_auditLegacyBilling;
   "migrations/auditManualSegmentDependencies": typeof migrations_auditManualSegmentDependencies;

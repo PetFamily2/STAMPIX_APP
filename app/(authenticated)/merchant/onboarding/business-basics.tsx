@@ -44,6 +44,11 @@ import {
   CADENCE_LABELS,
 } from '@/lib/onboarding/businessOnboardingOptions';
 import { useBusinessOnboardingDraftPersistence } from '@/lib/onboarding/useBusinessOnboardingDraftPersistence';
+import { useUser } from '@/contexts/UserContext';
+import {
+  clearMarketingAcquisition,
+  getMarketingAcquisition,
+} from '@/lib/onboarding/marketingAcquisition';
 import { flexDirection } from '@/lib/rtl';
 
 type BusinessServiceType =
@@ -240,10 +245,14 @@ export default function BusinessBasicsScreen() {
   const { flow } = useLocalSearchParams<{ flow?: string }>();
   const {
     businessDraft,
+    businessId,
     setBusinessDraft,
     businessOnboardingDraft,
     setBusinessOnboardingDraft,
   } = useOnboarding();
+  const { user } = useUser();
+  const marketing = getMarketingAcquisition(user?._id, businessId, flow);
+  const deferQuestionnaire = marketing?.stage === 'started';
   const { saveStep } = useBusinessOnboardingDraftPersistence();
   const didSyncStepRef = useRef(false);
 
@@ -445,6 +454,7 @@ export default function BusinessBasicsScreen() {
     if (normalizedServiceTags.length === 0) {
       return TEXT.serviceTagsRequired;
     }
+    if (deferQuestionnaire) return null;
     if (!businessOnboardingDraft.discoverySource) {
       return TEXT.discoveryRequired;
     }
@@ -523,6 +533,19 @@ export default function BusinessBasicsScreen() {
           title={TEXT.title}
           subtitle={TEXT.subtitle}
           onBackPress={() => {
+            if (marketing?.stage === 'profile') {
+              safeDismissTo(BUSINESS_ONBOARDING_ROUTES.previewCard);
+              return;
+            }
+            if (marketing && user && !businessId) {
+              void saveStep({ step: 'businessBasics', status: 'paused', flow })
+                .then(() => {
+                  clearMarketingAcquisition(user._id);
+                  safeDismissTo('/(authenticated)/(customer)/wallet');
+                })
+                .catch(() => setError(TEXT.saveError));
+              return;
+            }
             if (isAdditionalBusinessFlow(flow)) {
               safeBack(getAdditionalBusinessOnboardingExitRoute());
               return;
@@ -657,240 +680,30 @@ export default function BusinessBasicsScreen() {
             </View>
           </View>
 
-          <Text style={styles.sectionTitle}>{TEXT.recommendationsSection}</Text>
+          {!deferQuestionnaire ? (
+            <>
+              <Text style={styles.sectionTitle}>
+                {TEXT.recommendationsSection}
+              </Text>
 
-          <View style={styles.field}>
-            <Text style={styles.label}>{TEXT.discoveryLabel}</Text>
-            <View style={styles.optionsWrap}>
-              {DISCOVERY_SOURCES.map((option) => {
-                const selected =
-                  businessOnboardingDraft.discoverySource === option.id;
-                return (
-                  <Pressable
-                    key={option.id}
-                    onPress={() => {
-                      setBusinessOnboardingDraft((prev) => ({
-                        ...prev,
-                        discoverySource: option.id,
-                      }));
-                      setError(null);
-                    }}
-                    style={[
-                      styles.optionChip,
-                      selected ? styles.optionChipOn : null,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.optionChipText,
-                        selected ? styles.optionChipTextOn : null,
-                      ]}
-                    >
-                      {option.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-
-          <View style={styles.field}>
-            <Text style={styles.label}>{TEXT.reasonLabel}</Text>
-            <View style={styles.optionsWrap}>
-              {REASONS.map((option) => {
-                const selected = businessOnboardingDraft.reason === option.id;
-                return (
-                  <Pressable
-                    key={option.id}
-                    onPress={() => {
-                      setBusinessOnboardingDraft((prev) => ({
-                        ...prev,
-                        reason: option.id,
-                      }));
-                      setError(null);
-                    }}
-                    style={[
-                      styles.optionChip,
-                      selected ? styles.optionChipOn : null,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.optionChipText,
-                        selected ? styles.optionChipTextOn : null,
-                      ]}
-                    >
-                      {option.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-
-          <View style={styles.field}>
-            <Text style={styles.label}>{TEXT.usageAreasLabel}</Text>
-            <View style={styles.optionsWrap}>
-              {USAGE_AREAS.map((option) => {
-                const selected = businessOnboardingDraft.usageAreas.includes(
-                  option.id
-                );
-                return (
-                  <Pressable
-                    key={option.id}
-                    onPress={() => toggleUsageArea(option.id)}
-                    style={[
-                      styles.optionChip,
-                      selected ? styles.optionChipOn : null,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.optionChipText,
-                        selected ? styles.optionChipTextOn : null,
-                      ]}
-                    >
-                      {option.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-
-          {!businessOnboardingDraft.ageRange ? (
-            <View style={styles.field}>
-              <Text style={styles.label}>{TEXT.ageLabel}</Text>
-              <View style={styles.optionsWrap}>
-                {AGE_RANGES.map((option) => {
-                  const selected =
-                    businessOnboardingDraft.ageRange === option.id;
-                  return (
-                    <Pressable
-                      key={option.id}
-                      onPress={() => {
-                        setBusinessOnboardingDraft((prev) => ({
-                          ...prev,
-                          ageRange: option.id,
-                        }));
-                        setError(null);
-                      }}
-                      style={[
-                        styles.optionChip,
-                        selected ? styles.optionChipOn : null,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.optionChipText,
-                          selected ? styles.optionChipTextOn : null,
-                        ]}
-                      >
-                        {option.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-          ) : null}
-
-          <View style={styles.field}>
-            <Text style={styles.label}>{TEXT.businessExampleLabel}</Text>
-            <View style={styles.optionsWrap}>
-              {BUSINESS_EXAMPLES.map((option) => {
-                const selected = selectedBusinessExample === option.id;
-                return (
-                  <Pressable
-                    key={option.id}
-                    onPress={() => selectBusinessExample(option.id)}
-                    style={[
-                      styles.optionChip,
-                      selected ? styles.optionChipOn : null,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.optionChipText,
-                        selected ? styles.optionChipTextOn : null,
-                      ]}
-                    >
-                      {option.title}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-
-          {selectedBusinessExample ? (
-            <View style={styles.field}>
-              <Text style={styles.label}>{TEXT.cadenceLabel}</Text>
-              <View style={styles.optionsWrap}>
-                {cadenceOptions.map((option) => {
-                  const selected = selectedCadence === option;
-                  return (
-                    <Pressable
-                      key={option}
-                      onPress={() => {
-                        setBusinessOnboardingDraft((prev) => ({
-                          ...prev,
-                          cadenceBand: option,
-                        }));
-                        setError(null);
-                      }}
-                      style={[
-                        styles.optionChip,
-                        selected ? styles.optionChipOn : null,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.optionChipText,
-                          selected ? styles.optionChipTextOn : null,
-                        ]}
-                      >
-                        {CADENCE_LABELS[option]}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-          ) : null}
-
-          <Text style={styles.sectionTitle}>{TEXT.laterSection}</Text>
-
-          <View style={styles.field}>
-            <Text style={styles.label}>{TEXT.campaignLabel}</Text>
-            {[
-              {
-                field: 'birthdayCampaignRelevant' as const,
-                title: TEXT.birthdayCampaign,
-                value: businessOnboardingDraft.birthdayCampaignRelevant,
-              },
-              {
-                field: 'joinAnniversaryCampaignRelevant' as const,
-                title: TEXT.joinCampaign,
-                value: businessOnboardingDraft.joinAnniversaryCampaignRelevant,
-              },
-              {
-                field: 'weakTimePromosRelevant' as const,
-                title: TEXT.weakTimeCampaign,
-                value: businessOnboardingDraft.weakTimePromosRelevant,
-              },
-            ].map((row) => (
-              <View key={row.field} style={styles.toggleRow}>
-                <Text style={styles.toggleLabel}>{row.title}</Text>
-                <View style={styles.toggleOptions}>
-                  {[false, true].map((value) => {
-                    const selected = row.value === value;
+              <View style={styles.field}>
+                <Text style={styles.label}>{TEXT.discoveryLabel}</Text>
+                <View style={styles.optionsWrap}>
+                  {DISCOVERY_SOURCES.map((option) => {
+                    const selected =
+                      businessOnboardingDraft.discoverySource === option.id;
                     return (
                       <Pressable
-                        key={String(value)}
-                        onPress={() => updateCampaignField(row.field, value)}
+                        key={option.id}
+                        onPress={() => {
+                          setBusinessOnboardingDraft((prev) => ({
+                            ...prev,
+                            discoverySource: option.id,
+                          }));
+                          setError(null);
+                        }}
                         style={[
-                          styles.toggleChip,
+                          styles.optionChip,
                           selected ? styles.optionChipOn : null,
                         ]}
                       >
@@ -900,16 +713,234 @@ export default function BusinessBasicsScreen() {
                             selected ? styles.optionChipTextOn : null,
                           ]}
                         >
-                          {value ? TEXT.yes : TEXT.no}
+                          {option.label}
                         </Text>
                       </Pressable>
                     );
                   })}
                 </View>
               </View>
-            ))}
-          </View>
 
+              <View style={styles.field}>
+                <Text style={styles.label}>{TEXT.reasonLabel}</Text>
+                <View style={styles.optionsWrap}>
+                  {REASONS.map((option) => {
+                    const selected =
+                      businessOnboardingDraft.reason === option.id;
+                    return (
+                      <Pressable
+                        key={option.id}
+                        onPress={() => {
+                          setBusinessOnboardingDraft((prev) => ({
+                            ...prev,
+                            reason: option.id,
+                          }));
+                          setError(null);
+                        }}
+                        style={[
+                          styles.optionChip,
+                          selected ? styles.optionChipOn : null,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.optionChipText,
+                            selected ? styles.optionChipTextOn : null,
+                          ]}
+                        >
+                          {option.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <View style={styles.field}>
+                <Text style={styles.label}>{TEXT.usageAreasLabel}</Text>
+                <View style={styles.optionsWrap}>
+                  {USAGE_AREAS.map((option) => {
+                    const selected =
+                      businessOnboardingDraft.usageAreas.includes(option.id);
+                    return (
+                      <Pressable
+                        key={option.id}
+                        onPress={() => toggleUsageArea(option.id)}
+                        style={[
+                          styles.optionChip,
+                          selected ? styles.optionChipOn : null,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.optionChipText,
+                            selected ? styles.optionChipTextOn : null,
+                          ]}
+                        >
+                          {option.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {!businessOnboardingDraft.ageRange ? (
+                <View style={styles.field}>
+                  <Text style={styles.label}>{TEXT.ageLabel}</Text>
+                  <View style={styles.optionsWrap}>
+                    {AGE_RANGES.map((option) => {
+                      const selected =
+                        businessOnboardingDraft.ageRange === option.id;
+                      return (
+                        <Pressable
+                          key={option.id}
+                          onPress={() => {
+                            setBusinessOnboardingDraft((prev) => ({
+                              ...prev,
+                              ageRange: option.id,
+                            }));
+                            setError(null);
+                          }}
+                          style={[
+                            styles.optionChip,
+                            selected ? styles.optionChipOn : null,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.optionChipText,
+                              selected ? styles.optionChipTextOn : null,
+                            ]}
+                          >
+                            {option.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              ) : null}
+
+              <View style={styles.field}>
+                <Text style={styles.label}>{TEXT.businessExampleLabel}</Text>
+                <View style={styles.optionsWrap}>
+                  {BUSINESS_EXAMPLES.map((option) => {
+                    const selected = selectedBusinessExample === option.id;
+                    return (
+                      <Pressable
+                        key={option.id}
+                        onPress={() => selectBusinessExample(option.id)}
+                        style={[
+                          styles.optionChip,
+                          selected ? styles.optionChipOn : null,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.optionChipText,
+                            selected ? styles.optionChipTextOn : null,
+                          ]}
+                        >
+                          {option.title}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {selectedBusinessExample ? (
+                <View style={styles.field}>
+                  <Text style={styles.label}>{TEXT.cadenceLabel}</Text>
+                  <View style={styles.optionsWrap}>
+                    {cadenceOptions.map((option) => {
+                      const selected = selectedCadence === option;
+                      return (
+                        <Pressable
+                          key={option}
+                          onPress={() => {
+                            setBusinessOnboardingDraft((prev) => ({
+                              ...prev,
+                              cadenceBand: option,
+                            }));
+                            setError(null);
+                          }}
+                          style={[
+                            styles.optionChip,
+                            selected ? styles.optionChipOn : null,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.optionChipText,
+                              selected ? styles.optionChipTextOn : null,
+                            ]}
+                          >
+                            {CADENCE_LABELS[option]}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              ) : null}
+
+              <Text style={styles.sectionTitle}>{TEXT.laterSection}</Text>
+
+              <View style={styles.field}>
+                <Text style={styles.label}>{TEXT.campaignLabel}</Text>
+                {[
+                  {
+                    field: 'birthdayCampaignRelevant' as const,
+                    title: TEXT.birthdayCampaign,
+                    value: businessOnboardingDraft.birthdayCampaignRelevant,
+                  },
+                  {
+                    field: 'joinAnniversaryCampaignRelevant' as const,
+                    title: TEXT.joinCampaign,
+                    value:
+                      businessOnboardingDraft.joinAnniversaryCampaignRelevant,
+                  },
+                  {
+                    field: 'weakTimePromosRelevant' as const,
+                    title: TEXT.weakTimeCampaign,
+                    value: businessOnboardingDraft.weakTimePromosRelevant,
+                  },
+                ].map((row) => (
+                  <View key={row.field} style={styles.toggleRow}>
+                    <Text style={styles.toggleLabel}>{row.title}</Text>
+                    <View style={styles.toggleOptions}>
+                      {[false, true].map((value) => {
+                        const selected = row.value === value;
+                        return (
+                          <Pressable
+                            key={String(value)}
+                            onPress={() =>
+                              updateCampaignField(row.field, value)
+                            }
+                            style={[
+                              styles.toggleChip,
+                              selected ? styles.optionChipOn : null,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.optionChipText,
+                                selected ? styles.optionChipTextOn : null,
+                              ]}
+                            >
+                              {value ? TEXT.yes : TEXT.no}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+                ))}
+              </View>
+            </>
+          ) : null}
           {error ? <Text style={styles.errorText}>{error}</Text> : null}
         </ScrollView>
 

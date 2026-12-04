@@ -25,6 +25,10 @@ import {
   PLAN_ORDER,
   planConfig,
 } from '@/lib/billing/productionContract';
+import {
+  DAILY_PRICE_NOTE,
+  estimatedDailyPrice,
+} from '@/lib/billing/dailyPrice';
 import { rememberPendingSumitCheckout } from '@/lib/billing/sumitWebReturn';
 import { WEB_TAX_POLICY } from '@/lib/billing/webTaxPolicy';
 import { BUSINESS_WEB_TOKENS as TOKENS } from '@/lib/design/businessWebTokens';
@@ -85,11 +89,20 @@ export function BusinessWebBilling({
   businessNameOverride,
   mode = 'management',
   onBeforeCheckout,
+  initialOffer,
+  onOfferChange,
+  onCheckoutStarted,
 }: {
   businessIdOverride?: Id<'businesses'>;
   businessNameOverride?: string;
   mode?: 'management' | 'onboarding';
   onBeforeCheckout?: () => Promise<void>;
+  initialOffer?: { plan: BusinessPlan; period: BillingPeriod };
+  onOfferChange?: (offer: {
+    plan: BusinessPlan;
+    period: BillingPeriod;
+  }) => void;
+  onCheckoutStarted?: (checkoutId: string) => void;
 } = {}) {
   const active = useActiveBusiness();
   const activeBusinessId = businessIdOverride ?? active.activeBusinessId;
@@ -119,8 +132,12 @@ export function BusinessWebBilling({
     api.businessBilling.getCheckoutAvailability,
     activeBusinessId && isOwner ? { businessId: activeBusinessId } : 'skip'
   );
-  const [billingPeriod, setBillingPeriod] = useState<BillingPeriod>('yearly');
-  const [planChoice, setPlanChoice] = useState<BusinessPlan | null>(null);
+  const [billingPeriod, setBillingPeriod] = useState<BillingPeriod>(
+    initialOffer?.period ?? 'yearly'
+  );
+  const [planChoice, setPlanChoice] = useState<BusinessPlan | null>(
+    initialOffer?.plan ?? null
+  );
   const [pendingPlan, setPendingPlan] = useState<BusinessPlan | null>(null);
   const [actionError, setActionError] = useState('');
   const [showTerms, setShowTerms] = useState(false);
@@ -153,6 +170,7 @@ export function BusinessWebBilling({
         typeof result.paymentPageLink === 'string'
       ) {
         rememberPendingSumitCheckout(result.checkoutId);
+        onCheckoutStarted?.(result.checkoutId);
         window.location.assign(result.paymentPageLink);
         return;
       }
@@ -359,7 +377,10 @@ export function BusinessWebBilling({
                 }}
                 disabled={hasCurrentPaidAccess}
                 key={period}
-                onPress={() => setBillingPeriod(period)}
+                onPress={() => {
+                  setBillingPeriod(period);
+                  onOfferChange?.({ plan: selectedPlan, period });
+                }}
                 style={[
                   styles.cadenceOption,
                   selected ? styles.cadenceOptionSelected : null,
@@ -383,6 +404,7 @@ export function BusinessWebBilling({
         <Text style={styles.yearlyNote}>{YEARLY_COPY}</Text>
       ) : null}
 
+      <Text style={styles.taxLine}>{DAILY_PRICE_NOTE}</Text>
       <View accessibilityRole="radiogroup" style={styles.planList}>
         {visiblePlans.map((plan) => {
           const definition = planConfig[plan];
@@ -398,7 +420,10 @@ export function BusinessWebBilling({
               accessibilityState={{ selected }}
               key={plan}
               nativeID={pulseYearlyPro ? 'yearly-pro-plan' : undefined}
-              onPress={() => setPlanChoice(plan)}
+              onPress={() => {
+                setPlanChoice(plan);
+                onOfferChange?.({ plan, period: billingPeriod });
+              }}
               style={({ pressed }) => [
                 styles.planRow,
                 selected ? styles.planRowSelected : null,
@@ -424,6 +449,9 @@ export function BusinessWebBilling({
                 </Text>
                 <Text style={styles.pricePeriod}>
                   {displayedBillingPeriod === 'monthly' ? 'לחודש' : 'לשנה'}
+                </Text>
+                <Text style={styles.pricePeriod}>
+                  כ־{estimatedDailyPrice(price, displayedBillingPeriod)} ₪ ליום
                 </Text>
               </View>
               {selected ? (
@@ -576,7 +604,6 @@ export function BusinessWebBilling({
           </View>
         </SectionCard>
       ) : null}
-
     </View>
   );
 }

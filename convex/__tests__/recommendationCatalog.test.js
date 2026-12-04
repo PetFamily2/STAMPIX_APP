@@ -272,8 +272,40 @@ describe('deterministic business recommendation catalog', () => {
 
     const result = buildBusinessRecommendationCatalog(input);
 
-    expect(result.primary?.stableId).toBe('campaign.resume_paused');
+    expect(result.primary).toBeNull();
+    expect(result.secondary[0]?.stableId).toBe('campaign.resume_paused');
     expect(visibleIds(result)).not.toContain('campaign.publish_draft');
+  });
+
+  test('drafts never outrank an observed retention opportunity or create a primary on their own', () => {
+    const input = baseInput();
+    Object.assign(input.facts.campaigns.value, {
+      totalNonarchivedCampaigns: 8,
+      draftCount: 8,
+      completedCount: 0,
+      firstDraftCampaignId: 'draft_1',
+    });
+    expect(buildBusinessRecommendationCatalog(input).primary).toBeNull();
+    input.facts.customerLifecycleSegments.inactive = known({
+      count: 6,
+      evidenceFingerprint: 'inactive_6',
+    });
+    const result = buildBusinessRecommendationCatalog(input);
+    expect(result.primary?.stableId).toBe('retention.reengage_inactive');
+    expect(result.primary?.count).toBe(6);
+    expect(result.primary?.action.segment).toBe('at_risk');
+    expect(result.secondary.some((item) => item.stableId === 'campaign.publish_draft')).toBe(true);
+  });
+
+  test('a real near-reward opportunity can be the primary without a retention opportunity', () => {
+    const input = baseInput();
+    input.facts.customerLifecycleSegments.nearReward = known({
+      count: 4,
+      evidenceFingerprint: 'near_4',
+    });
+    const result = buildBusinessRecommendationCatalog(input);
+    expect(result.primary?.stableId).toBe('growth.near_reward');
+    expect(result.primary?.action.segment).toBe('near_reward');
   });
 
   test('scheduled work within seven days emits only a secondary scheduled item', () => {
@@ -503,5 +535,64 @@ describe('deterministic business recommendation catalog', () => {
     expect(fingerprint).toMatch(/^rec_v1_[a-f0-9]{8}$/);
     expect(fingerprint).not.toContain('name');
     expect(JSON.stringify(firstResult)).not.toContain('0500000000');
+  });
+});
+
+
+test('chooses the larger verified customer opportunity instead of fixed retention priority', () => {
+  const input = baseInput();
+  input.facts.customerLifecycleSegments.inactive = known({ count: 2, evidenceFingerprint: 'inactive_2' });
+  input.facts.customerLifecycleSegments.nearReward = known({ count: 15, evidenceFingerprint: 'near_15' });
+  const result = buildBusinessRecommendationCatalog(input);
+  expect(result.primary?.stableId).toBe('growth.near_reward');
+  expect(result.primary?.count).toBe(15);
+});
+
+test('ranks all eligible recommendations by business need before operational inventory', () => {
+  const input = campaignCreateInput();
+  input.facts.team.value.unexpiredPendingInvitationCount = 20;
+  input.facts.customerLifecycleSegments.inactive = known({ count: 3, evidenceFingerprint: 'inactive_3' });
+  input.facts.customerLifecycleSegments.nearReward = known({ count: 1, evidenceFingerprint: 'near_1' });
+  const result = buildBusinessRecommendationCatalog(input, { includeAllEligible: true });
+  expect(result.allEligible.map(({ stableId }) => stableId)).toEqual([
+    'retention.reengage_inactive', 'growth.near_reward', 'team.pending_invitations', 'campaign.create_first',
+  ]);
+});
+
+describe('retention campaign configuration coverage', () => {
+  test('a campaign covering every inactive customer removes only the creation recommendation', () => {
+    const input = baseInput();
+    input.facts.customerLifecycleSegments.inactive = known({
+      count: 2, evidenceFingerprint: 'risk_2',
+      activeWinbackConfigured: true, activeWinbackCoveredCount: 2,
+    });
+    input.facts.customerLifecycleSegments.nearReward = known({ count: 3, evidenceFingerprint: 'near_3' });
+    const result = buildBusinessRecommendationCatalog(input, { includeAllEligible: true });
+    expect(result.allEligible.some((row) => row.stableId === 'retention.reengage_inactive')).toBe(false);
+    expect(result.allEligible.some((row) => row.stableId === 'growth.near_reward')).toBe(true);
+    expect(input.facts.customerLifecycleSegments.inactive.value.count).toBe(2);
+  });
+
+  test('partial or delayed coverage reviews the existing campaign instead of creating another', () => {
+    for (const covered of [0, 1]) {
+      const input = baseInput();
+      input.facts.customerLifecycleSegments.inactive = known({
+        count: 2, evidenceFingerprint: 'risk_2',
+        activeWinbackConfigured: true, activeWinbackCoveredCount: covered,
+      });
+      const candidate = buildBusinessRecommendationCatalog(input, { includeAllEligible: true }).allEligible
+        .find((row) => row.stableId === 'retention.reengage_inactive');
+      expect(candidate?.count).toBe(2 - covered);
+      expect(candidate?.action).toEqual({ type: 'open_campaigns' });
+      expect(candidate?.ctaLabel).toBe('בדיקת קמפיינים פעילים');
+    }
+  });
+
+  test('when campaign coverage disappears, the actionable creation recommendation returns', () => {
+    const input = baseInput();
+    input.facts.customerLifecycleSegments.inactive = known({ count: 2, evidenceFingerprint: 'risk_2' });
+    const candidate = buildBusinessRecommendationCatalog(input, { includeAllEligible: true }).allEligible
+      .find((row) => row.stableId === 'retention.reengage_inactive');
+    expect(candidate?.action).toEqual({ type: 'open_customers_segment', segment: 'at_risk' });
   });
 });

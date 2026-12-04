@@ -5,6 +5,7 @@ import { computeBusinessProfileCompletion } from './business';
 import {
   buildDashboardLifecycleCountsFromStampEvents,
   getCustomerExpectedCycleDays,
+  isCustomerAtRiskForReferenceNow,
 } from './customerLifecycle';
 import {
   type BusinessEntitlements,
@@ -32,6 +33,7 @@ import {
   getRecommendationAccessDecision,
   RECOMMENDATION_GUIDE_IDS,
 } from './lib/recommendationCatalog';
+import { getConfiguredWinbackCoverage } from './lib/recommendationCampaignCoverage';
 import { isRecommendationCompletionSatisfied } from './lib/recommendationGuideCompletion';
 import {
   getSmartManagerInteractionPolicy,
@@ -374,6 +376,7 @@ export function buildCustomerSegmentFacts(args: {
   events: Doc<'events'>[];
   now: number;
   excludeReversedEvents?: boolean;
+  campaigns?: Doc<'campaigns'>[];
 }) {
   const activeProgramById = new Map<string, Doc<'loyaltyPrograms'>>();
   for (const program of args.programs) {
@@ -444,6 +447,24 @@ export function buildCustomerSegmentFacts(args: {
     (stampTimestamps) =>
       getCustomerExpectedCycleDays(stampTimestamps, args.now) !== null
   ).length;
+  const atRiskLastVisitByCustomer = new Map<string, number>();
+  for (const [customerId, timestamps] of stampHistoryByCustomer) {
+    if (isCustomerAtRiskForReferenceNow(timestamps, args.now)) {
+      atRiskLastVisitByCustomer.set(customerId, timestamps.reduce(
+        (latest, timestamp) => Math.max(latest, timestamp), 0
+      ));
+    }
+  }
+  const coverage = args.campaigns === undefined
+    ? null
+    : getConfiguredWinbackCoverage({
+        businessId: String(args.business._id),
+        now: args.now,
+        campaigns: args.campaigns,
+        activeProgramIds: new Set(activeProgramById.keys()),
+        activeMemberships,
+        atRiskLastVisitByCustomer,
+      });
   const inactive =
     repeatVisitEvidenceCount > 0
       ? knownFact(
@@ -452,6 +473,12 @@ export function buildCustomerSegmentFacts(args: {
               validStampEvents,
               args.now
             ).atRiskCustomers,
+            ...(coverage?.configured
+              ? {
+                  activeWinbackConfigured: true,
+                  activeWinbackCoveredCount: coverage.coveredCount,
+                }
+              : {}),
             evidenceFingerprint: buildOpaqueFingerprint([
               repeatVisitEvidenceCount,
               validStampEvents.length,
@@ -690,6 +717,7 @@ export async function loadBusinessRecommendationFacts(
           events,
           now: generatedAt,
           excludeReversedEvents: options?.excludeReversedEvents,
+          campaigns: campaigns ?? undefined,
         })
       : null;
 
@@ -882,6 +910,9 @@ async function loadVisibleRecommendationResponse(
     .collect();
   const suppressEvidence = new Set<string>();
   for (const interaction of interactions) {
+    // Completed/invalidated sessions are audit history, not permanent dismissals.
+    // The same business condition can genuinely recur after a later change.
+    if (interaction.interactionState === 'completed' || interaction.interactionState === 'invalidated') continue;
     if (
       interaction.hiddenUntil !== undefined &&
       interaction.hiddenUntil <= generatedAt
@@ -1417,7 +1448,8 @@ async function evaluateRecommendationGuide(
         : undefined,
     profileComplete:
       values.businessProfile.state === 'known'
-        ? values.businessProfile.value.isComplete
+        ? values.businessProfile.value.isComplete ||
+          values.businessProfile.value.missingFieldIds.every((id) => id === 'address')
         : undefined,
     activeProgramCount:
       values.programs.state === 'known'
@@ -1431,6 +1463,11 @@ async function evaluateRecommendationGuide(
       values.customerLifecycleSegments.inactive.state === 'known'
         ? values.customerLifecycleSegments.inactive.value.count
         : undefined,
+    inactiveActionCovered:
+      values.customerLifecycleSegments.inactive.state === 'known' &&
+      values.customerLifecycleSegments.inactive.value.activeWinbackConfigured === true &&
+      (values.customerLifecycleSegments.inactive.value.activeWinbackCoveredCount ?? -1) >=
+        values.customerLifecycleSegments.inactive.value.count,
     nearRewardCustomerCount:
       values.customerLifecycleSegments.nearReward.state === 'known'
         ? values.customerLifecycleSegments.nearReward.value.count

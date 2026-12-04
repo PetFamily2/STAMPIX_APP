@@ -64,3 +64,12 @@ describe('server-observed recommendation completion predicates', () => {
     expect(isRecommendationCompletionSatisfied(stableId, snapshot)).toBe(false);
   });
 });
+
+test('configured coverage completes the action without claiming customers returned', () => {
+  expect(isRecommendationCompletionSatisfied('retention.reengage_inactive', {
+    inactiveCustomerCount: 2, inactiveActionCovered: true,
+  })).toBe(true);
+  expect(isRecommendationCompletionSatisfied('retention.reengage_inactive', {
+    inactiveCustomerCount: 2, inactiveActionCovered: false,
+  })).toBe(false);
+});

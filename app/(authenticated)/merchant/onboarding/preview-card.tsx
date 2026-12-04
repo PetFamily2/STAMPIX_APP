@@ -22,6 +22,12 @@ import { TERMS_OF_SERVICE_URL } from '@/config/legalUrls';
 import { CARD_THEMES } from '@/constants/cardThemes';
 import { useAppMode } from '@/contexts/AppModeContext';
 import { useOnboarding } from '@/contexts/OnboardingContext';
+import { useUser } from '@/contexts/UserContext';
+import {
+  clearMarketingAcquisition,
+  getMarketingAcquisition,
+  updateMarketingAcquisition,
+} from '@/lib/onboarding/marketingAcquisition';
 import { api } from '@/convex/_generated/api';
 import type { Id } from '@/convex/_generated/dataModel';
 import { Alert } from '@/lib/alert';
@@ -78,6 +84,7 @@ const PREVIEW_FILLED_STAMPS = 3;
 
 export default function PreviewCardScreen() {
   const { flow } = useLocalSearchParams<{ flow?: string }>();
+  const { user } = useUser();
   const {
     businessDraft,
     businessOnboardingDraft,
@@ -198,6 +205,14 @@ export default function PreviewCardScreen() {
 
   const handleFinish = async () => {
     if (!businessId || !programId || isFinishing) return;
+    const marketing = getMarketingAcquisition(user?._id, businessId, flow);
+    if (marketing && user && !businessOnboardingDraft.discoverySource) {
+      if (
+        updateMarketingAcquisition(user._id, { stage: 'profile', businessId })
+      )
+        safePush(BUSINESS_ONBOARDING_ROUTES.businessBasics);
+      return;
+    }
     setIsFinishing(true);
     try {
       await saveBeforeCheckout();
@@ -214,6 +229,7 @@ export default function PreviewCardScreen() {
         ...webLegalAcceptanceArgs(Platform.OS),
       });
       await setAppMode('business');
+      if (marketing && user) clearMarketingAcquisition(user._id, businessId);
       reset();
       safeDismissTo('/(authenticated)/(business)/dashboard');
     } catch (finishError) {

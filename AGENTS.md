@@ -112,6 +112,16 @@ Use `useRevenueCat` hook from `contexts/RevenueCatContext.tsx`.
 
 ---
 
+## StampAix UI consistency — approved selective correction (30 November 2026)
+
+- Read `docs/audits/UI_CONSISTENCY_20261130.md` before modifying UI. The existing Web/PWA design is canonical; no parallel visual system or blanket redesign.
+- Use `businessWebTokens.ts`, `AppText`, `PwaButton`, `PwaTextField` and `webProductChrome` as applicable. HTML forms may retain native browser semantics but must derive typography from `businessWebTypographyCss`; do not invent local size scales.
+- Preserve role-specific hero/price sizes, card artwork, Native appearance, manual RTL and protected scanner/billing/wallet contracts. Raw React Native Text is a candidate for verification, not proof of a wrong rendered font.
+- For a new or edited screen, check actual font, headings, button, text fields, dialog/error/loading states at 390px and 320px where affected. Fix only meaningful deviations. Document intentional exceptions. Do not globally override descendants or icon fonts.
+- Local Cursor UI/UX Pro Max skill: read it when accessible; use it within the existing StampAix design, never replace the approved design. When unavailable, disclose and preserve current tokens. Run focused typography tests and exact required CI before deployment.
+
+---
+
 ## 📱 Expo Best Practices Agent
 
 **Purpose**: Ensure proper Expo patterns

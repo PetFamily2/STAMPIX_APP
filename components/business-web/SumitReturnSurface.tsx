@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { type Href, useRouter } from 'expo-router';
 import {
   CheckCircle2,
   Clock3,
@@ -60,7 +60,13 @@ const COPY: Record<SumitReturnState, { title: string; description: string }> = {
   },
 };
 
-export function SumitReturnSurface({ state }: { state: SumitReturnState }) {
+export function SumitReturnSurface({
+  state,
+  onboardingHref,
+}: {
+  state: SumitReturnState;
+  onboardingHref?: Href;
+}) {
   const router = useRouter();
   const copy = COPY[state];
   const Icon =
@@ -88,15 +94,21 @@ export function SumitReturnSurface({ state }: { state: SumitReturnState }) {
         <Text accessibilityLiveRegion="polite" style={styles.title}>
           {copy.title}
         </Text>
-        <Text style={styles.description}>{copy.description}</Text>
+        <Text style={styles.description}>
+          {state === 'verified' && onboardingHref
+            ? 'אפשר להמשיך לעיצוב הכרטיסייה הראשונה.'
+            : copy.description}
+        </Text>
         {state !== 'verifying' ? (
           <Pressable
-            accessibilityLabel="חזרה לחיוב וחשבוניות"
+            accessibilityLabel={
+              onboardingHref ? 'המשך להקמת העסק' : 'חזרה לחיוב וחשבוניות'
+            }
             accessibilityRole="link"
             onPress={() =>
               state === 'reauthentication'
                 ? router.push(resolveBusinessSignedOutHref('web'))
-                : router.replace(BUSINESS_WEB_ROUTES.billing)
+                : router.replace(onboardingHref ?? BUSINESS_WEB_ROUTES.billing)
             }
             style={({ pressed }) => [
               styles.button,
@@ -107,7 +119,9 @@ export function SumitReturnSurface({ state }: { state: SumitReturnState }) {
             <Text style={styles.buttonText}>
               {state === 'reauthentication'
                 ? 'מעבר להתחברות'
-                : 'חזרה לחיוב וחשבוניות'}
+                : onboardingHref
+                  ? 'המשך להקמת העסק'
+                  : 'חזרה לחיוב וחשבוניות'}
             </Text>
           </Pressable>
         ) : null}

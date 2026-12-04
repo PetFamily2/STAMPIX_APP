@@ -25,12 +25,22 @@ import {
 import {
   getCurrentUserOrNull,
   requireActorHasBusinessCapability,
+  requireActorIsBusinessOwner,
 } from './guards';
+import { bonusGrantKey, issueApprovedWinbackBonus, latestProgramBonus, readBonusGrant, validateBonusBudget, WINBACK_FOLLOW_UP_MS } from './lib/adaptiveWinback';
+import { hasConflictingCampaignContact } from './lib/campaignContactPolicy';
+import {
+  MANAGEMENT_OUTCOME_COHORT_LIMIT,
+  measureManagementCampaignReturns,
+} from './lib/campaignObservedReturns';
 import { recordCampaignRun } from './lib/campaignRuns';
 import { classifyCampaignState } from './lib/campaignState';
+import { buildCampaignInboxSnapshot, campaignStrategyFingerprint, learnFromComparableCampaignCohorts, readCohortStrategyFingerprint, recommendCampaignReview } from './lib/campaignStrategyReview';
 import { assertExpectedUpdatedAt } from './lib/editConflicts';
 import { markSmartManagerDirty } from './lib/smartManagerDirty';
+import { hashSmartManagerValue, loadActiveSmartManagerPolicy } from './lib/smartManagerPolicy';
 import { sendPushNotificationToUser } from './pushNotifications';
+import { isCanonicalRecommendationEventEffective } from './recommendations';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_CHANNELS: Array<'in_app' | 'push'> = ['in_app'];
@@ -265,7 +275,7 @@ function buildDefaultDraftByType(type: ManagementCampaignType) {
         title: 'מבצע יום הולדת',
         messageTitle: 'מזל טוב! מחכה לכם הטבה 🎉',
         messageBody:
-          'יום הולדת שמח! קפצו אלינו החודש וקבלו הטבת יום הולדת מיוחדת.',
+          'יום הולדת שמח! מאחלים לכם יום נפלא ונשמח לראותכם בביקור הבא.',
         rules: { audience: 'birthday_today' } as CampaignRules,
       };
     case 'anniversary':
@@ -273,14 +283,14 @@ function buildDefaultDraftByType(type: ManagementCampaignType) {
         title: 'מבצע יום נישואין',
         messageTitle: 'יום נישואין שמח 💍',
         messageBody:
-          'לכבוד יום הנישואין מחכה לכם אצלנו הטבה זוגית מיוחדת. נשמח לראותכם!',
+          'מזל טוב ליום הנישואין! מאחלים לכם יום נפלא ונשמח לראותכם.',
         rules: { audience: 'anniversary_today' } as CampaignRules,
       };
     case 'winback':
       return {
         title: 'מתגעגעים אליכם',
         messageTitle: 'לא ראינו אתכם לאחרונה',
-        messageBody: 'כבר זמן מה שלא ביקרתם. מחכה לכם הטבה מיוחדת לחזרה מהירה.',
+        messageBody: 'כבר זמן מה שלא ביקרתם. נשמח לראותכם שוב בביקור הבא.',
         rules: { audience: 'inactive_days', daysInactive: 30 } as CampaignRules,
       };
     case 'promo':
@@ -557,18 +567,68 @@ function israelYearStart(year: number) {
   return high;
 }
 
-async function hasAutomationHistory(
-  ctx: any,
-  campaignId: Id<'campaigns'>,
+const WINBACK_EPISODE_EVENT_LIMIT = 64;
+
+// A recurring winback is once per inactivity episode, not once for life.
+// Require an effective recorded visit after a prior contact before reopening.
+// Membership edits or a reversed stamp must not reopen an episode.
+async function recurringContactStage(
+  ctx: MutationCtx,
+  campaign: Doc<'campaigns'>,
   userId: Id<'users'>,
   type: ManagementCampaignType,
-  now: number
-) {
+  now: number,
+  cooldownMs: number
+): Promise<'message' | 'bonus' | null> {
+  const campaignId = campaign._id;
+  if (type === 'winback') {
+    const rules = normalizeCampaignRules(type, campaign.rules);
+    if (rules.audience === 'inactive_days') {
+      const previous = await ctx.db
+        .query('messageLog')
+        .withIndex('by_campaignId_toUserId_createdAt', (q: any) =>
+          q.eq('campaignId', campaignId).eq('toUserId', userId)
+        )
+        .order('desc')
+        .first();
+      if (!previous) return 'message';
+      const previousContactAt = Math.max(previous.createdAt, previous._creationTime ?? previous.createdAt);
+      if (previousContactAt >= now) return null;
+      const events = await ctx.db
+        .query('events')
+        .withIndex('by_businessId_customerUserId_createdAt', (q: any) =>
+          q.eq('businessId', campaign.businessId)
+            .eq('customerUserId', userId)
+            .gte('createdAt', previousContactAt)
+        )
+        .order('desc')
+        .take(WINBACK_EPISODE_EVENT_LIMIT + 1);
+      // Unbounded/ambiguous histories do not authorize another send.
+      if (events.length > WINBACK_EPISODE_EVENT_LIMIT) return null;
+      const visits = events.filter(
+        (event: Doc<'events'>) =>
+          event.type === 'STAMP_ADDED' &&
+          event.createdAt > previousContactAt &&
+          isCanonicalRecommendationEventEffective(event)
+      );
+      if (visits.length === 0) {
+        return campaign.adaptiveWinback?.enabled &&
+          previous.channel === 'in_app' &&
+          previous.inboxPayload?.campaignStrategyFingerprint === campaign.adaptiveWinback.fingerprint &&
+          previous.inboxPayload?.adaptiveWinbackBonus === undefined &&
+          now - previousContactAt >= Math.max(WINBACK_FOLLOW_UP_MS, cooldownMs) ? 'bonus' : null;
+      }
+      const lastVisit = Math.max(...visits.map((event: Doc<'events'>) => event.createdAt));
+      // Also suppress a stale membership's match if the customer has
+      // returned on another card belonging to the same business.
+      return now - lastVisit < rules.daysInactive * DAY_MS ? null : 'message';
+    }
+  }
   if (type === 'birthday' || type === 'anniversary') {
     const year = getIsraelYear(now),
       start = israelYearStart(year),
       end = israelYearStart(year + 1);
-    return !!(await ctx.db
+    return (await ctx.db
       .query('messageLog')
       .withIndex('by_campaignId_toUserId_createdAt', (q: any) =>
         q
@@ -577,14 +637,14 @@ async function hasAutomationHistory(
           .gte('createdAt', start)
           .lt('createdAt', end)
       )
-      .first());
+      .first()) ? null : 'message';
   }
-  return !!(await ctx.db
+  return (await ctx.db
     .query('messageLog')
     .withIndex('by_campaignId_toUserId', (q: any) =>
       q.eq('campaignId', campaignId).eq('toUserId', userId)
     )
-    .first());
+    .first()) ? null : 'message';
 }
 
 function rowMatchesRule(rule: CampaignRules, row: AudienceRow, now: number) {
@@ -669,48 +729,180 @@ async function estimateAudienceForCampaign(
   };
 }
 
+const RECURRING_TYPE_PRIORITY: Record<ManagementCampaignType, number> = {
+  birthday: 0,
+  anniversary: 0,
+  welcome: 1,
+  winback: 2,
+  promo: 3,
+};
+
+function recurringTypePriority(campaign: Doc<'campaigns'>) {
+  return RECURRING_TYPE_PRIORITY[normalizeManagementType(campaign.type)];
+}
+
+function eligibleDeliveryMode(campaign: Doc<'campaigns'>, now: number) {
+  const job = campaign.managementDelivery;
+  if (job?.revision === campaign.updatedAt && job.referenceNow <= now) return job.mode;
+  if (campaign.automationEnabled && getIsraelHour(now) === 9) return 'recurring';
+  const sendAt = campaign.schedule?.sendAt;
+  return campaign.activationStatus === 'active' && getScheduleModeFromCampaign(campaign) === 'one_time' &&
+    typeof sendAt === 'number' && sendAt > 0 && sendAt <= now ? 'one_time' : null;
+}
+
+async function getPriorityCampaignPeers(ctx: MutationCtx, campaign: Doc<'campaigns'>, now: number) {
+  const businessId = campaign.businessId;
+  const groups = await Promise.all([
+    getIsraelHour(now) === 9 ? ctx.db.query('campaigns')
+      .withIndex('by_businessId_automationEnabled', (q) =>
+        q.eq('businessId', businessId).eq('automationEnabled', true)).take(9) : [],
+    ctx.db.query('campaigns').withIndex('by_businessId_activationStatus', (q) =>
+      q.eq('businessId', businessId).eq('activationStatus', 'active')).take(17),
+    ctx.db.query('campaigns').withIndex('by_businessId_deliveryAttempt', (q) =>
+      q.eq('businessId', businessId).gte('managementDelivery.nextAttemptAt', 0)).take(9),
+  ]);
+  // Overflow keeps the existing atomic contact protection without inferring a winner.
+  if (groups[0].length === 9 || groups[1].length === 17 || groups[2].length === 9) return [];
+  const peers = [...new Map(groups.flat().map((peer) => [peer._id, peer])).values()]
+    .filter((peer) => peer._id !== campaign._id && peer.isActive && peer.source !== 'smart_manager' &&
+      isManagementType(peer.type) && recurringTypePriority(peer) <= recurringTypePriority(campaign) &&
+      eligibleDeliveryMode(peer, now));
+  return peers.length <= 8 ? peers : [];
+}
+
+async function hasEligiblePriorityPeer(
+  ctx: MutationCtx,
+  peers: Doc<'campaigns'>[],
+  campaign: Doc<'campaigns'>,
+  currentStage: 'message' | 'bonus',
+  userId: Id<'users'>,
+  now: number,
+  cooldownMs: number
+) {
+  const { businessId } = campaign;
+  const currentRules = normalizeCampaignRules(normalizeManagementType(campaign.type), campaign.rules);
+  if (peers.length === 0) return false;
+  const user = await ctx.db.get(userId);
+  if (!user) return false;
+  const memberships = await ctx.db.query('memberships')
+    .withIndex('by_userId_businessId', (q) =>
+      q.eq('userId', userId).eq('businessId', businessId))
+    .take(17);
+  if (memberships.length === 17) return false;
+  for (const peer of peers) {
+    const type = normalizeManagementType(peer.type);
+    const rule = normalizeCampaignRules(type, peer.rules);
+    if (!memberships.some((membership) => membership.isActive &&
+          (!peer.programId || peer.programId === membership.programId) &&
+          (membership._creationTime ?? membership.createdAt) <= now &&
+          rowMatchesRule(rule, { membership, user }, now))) continue;
+    const mode = eligibleDeliveryMode(peer, now);
+    const stage = mode === 'recurring'
+      ? await recurringContactStage(ctx, peer, userId, type, now, cooldownMs)
+      : mode && !(await ctx.db.query('messageLog').withIndex('by_campaignId_toUserId', (q) =>
+          q.eq('campaignId', peer._id).eq('toUserId', userId)).first()) ? 'message' : null;
+    if (!stage) continue;
+    const rankDifference = recurringTypePriority(peer) - recurringTypePriority(campaign);
+    // Stable scope ordering keeps the comparison transitive. Within the same
+    // bonus audience, prefer the lower owner-estimated cost for one stamp.
+    const stageDifference = Number(stage === 'bonus') - Number(currentStage === 'bonus');
+    const scopeDifference = stage === 'bonus' && currentStage === 'bonus' &&
+      rule.audience === 'inactive_days' && currentRules.audience === 'inactive_days'
+      ? `${peer.programId}:${rule.daysInactive}:${peer.adaptiveWinback?.productName ?? ""}`.localeCompare(`${campaign.programId}:${currentRules.daysInactive}:${campaign.adaptiveWinback?.productName ?? ""}`)
+      : 0;
+    const costDifference = stage === 'bonus' && currentStage === 'bonus'
+      ? (peer.adaptiveWinback?.unitCostAgorot ?? 0) - (campaign.adaptiveWinback?.unitCostAgorot ?? 0)
+      : 0;
+    const priority = rankDifference || stageDifference || scopeDifference ||
+      costDifference || String(peer._id).localeCompare(String(campaign._id));
+    if (priority >= 0) continue;
+    if (stage === 'message' ||
+        await issueApprovedWinbackBonus(ctx, peer, userId, Date.now(), peer.adaptiveWinback?.issued ?? 0)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function deliverRecurringContact(
+  ctx: MutationCtx,
+  campaign: Doc<'campaigns'>,
+  userId: Id<'users'>,
+  stage: 'message' | 'bonus',
+  referenceNow: number,
+  issued: number
+) {
+  const bonus = stage === 'bonus'
+    ? await issueApprovedWinbackBonus(ctx, campaign, userId, Date.now(), issued)
+    : null;
+  if (stage === 'bonus' && !bonus) return false;
+  const inboxPayload = bonus?.inboxPayload ?? buildCampaignInboxSnapshot(campaign);
+  await ctx.db.insert('messageLog', {
+    businessId: campaign.businessId,
+    campaignId: campaign._id,
+    toUserId: userId,
+    channel: 'in_app',
+    status: 'sent',
+    ...(bonus ? { dedupeKey: bonus.dedupeKey } : {}),
+    inboxPayload,
+    createdAt: referenceNow,
+  });
+  await attemptCampaignPushDelivery(
+    ctx,
+    bonus ? { ...campaign, messageBody: inboxPayload.body } : campaign,
+    userId,
+    `campaign_automation:${campaign._id}:${referenceNow}`
+  );
+  return true;
+}
+
 async function sendAutomationForCampaign(
-  ctx: any,
-  campaign: any,
+  ctx: MutationCtx,
+  campaign: Doc<'campaigns'>,
   now: number
 ): Promise<{ sentCount: number; skippedCount: number }> {
   const estimate = await estimateAudienceForCampaign(ctx, campaign, now);
   if (!estimate) throw new Error('CAMPAIGN_CLIENT_UPDATE_REQUIRED');
   const campaignType = normalizeManagementType(campaign.type);
+  const policy = await loadActiveSmartManagerPolicy(ctx, now);
 
   let sentCount = 0;
   let skippedCount = 0;
+  let issued = campaign.adaptiveWinback?.issued ?? 0;
+  const priorityPeers = await getPriorityCampaignPeers(ctx, campaign, now);
 
   for (const userId of estimate.userIds) {
+    const cooldownMs = policy.config.recipientContactCooldownDays * DAY_MS;
+    const stage = await recurringContactStage(ctx, campaign, userId, campaignType, now, cooldownMs);
     if (
-      await hasAutomationHistory(ctx, campaign._id, userId, campaignType, now)
+      !stage ||
+      (await hasEligiblePriorityPeer(ctx, priorityPeers, campaign, stage, userId, now, cooldownMs)) ||
+      (await hasConflictingCampaignContact(ctx, {
+        businessId: campaign.businessId,
+        userId,
+        campaignId: campaign._id,
+        now,
+        cooldownDays: policy.config.recipientContactCooldownDays,
+      }))
     ) {
       skippedCount += 1;
       continue;
     }
 
-    await ctx.db.insert('messageLog', {
-      businessId: campaign.businessId,
-      campaignId: campaign._id,
-      toUserId: userId,
-      channel: 'in_app',
-      status: 'sent',
-      createdAt: now,
-    });
-    // The same recipient may legitimately receive a later recurring run.
-    // The fixed sweep time is stable across retries and cursor continuations.
-    await attemptCampaignPushDelivery(
-      ctx,
-      campaign,
-      userId,
-      `campaign_automation:${String(campaign._id)}:${now}`
-    );
+    const delivered = await deliverRecurringContact(ctx, campaign, userId, stage, now, issued);
+    if (!delivered) {
+      skippedCount++;
+      continue;
+    }
+    if (stage === 'bonus') issued++;
 
     sentCount += 1;
   }
 
   if (sentCount > 0) {
     await ctx.db.patch(campaign._id, {
+      ...(campaign.adaptiveWinback && issued !== campaign.adaptiveWinback.issued
+        ? { adaptiveWinback: { ...campaign.adaptiveWinback, issued } } : {}),
       updatedAt: now,
     });
     await recordCampaignRun(ctx, {
@@ -729,8 +921,8 @@ async function sendAutomationForCampaign(
 }
 
 async function sendCampaignDeliveryOnce(
-  ctx: any,
-  campaign: any,
+  ctx: MutationCtx,
+  campaign: Doc<'campaigns'>,
   now: number
 ): Promise<{
   sentCount: number;
@@ -739,6 +931,8 @@ async function sendCampaignDeliveryOnce(
 }> {
   const estimate = await estimateAudienceForCampaign(ctx, campaign, now);
   if (!estimate) throw new Error('CAMPAIGN_CLIENT_UPDATE_REQUIRED');
+  const policy = await loadActiveSmartManagerPolicy(ctx, now);
+  const peers = await getPriorityCampaignPeers(ctx, campaign, now);
   let sentCount = 0;
   let skippedCount = 0;
 
@@ -750,7 +944,13 @@ async function sendCampaignDeliveryOnce(
       )
       .first();
 
-    if (existing) {
+    if (existing || (await hasEligiblePriorityPeer(ctx, peers, campaign, 'message', userId, now, policy.config.recipientContactCooldownDays * DAY_MS)) || (await hasConflictingCampaignContact(ctx, {
+      businessId: campaign.businessId,
+      userId,
+      campaignId: campaign._id,
+      now,
+      cooldownDays: policy.config.recipientContactCooldownDays,
+    }))) {
       skippedCount += 1;
       continue;
     }
@@ -761,6 +961,7 @@ async function sendCampaignDeliveryOnce(
       toUserId: userId,
       channel: 'in_app',
       status: 'sent',
+      inboxPayload: buildCampaignInboxSnapshot(campaign),
       createdAt: now,
     });
     await attemptCampaignPushDelivery(ctx, campaign, userId);
@@ -1039,6 +1240,134 @@ export const listManagementCampaignsByBusiness = query({
   },
 });
 
+// Scoped, fresh evidence rather than unversioned historical summary fields.
+export const getManagementCampaignReviewEvidence = query({
+  args: {
+    businessId: v.id('businesses'),
+    campaignId: v.id('campaigns'),
+  },
+  handler: async (ctx, args) => {
+    await requireActorHasBusinessCapability(ctx, args.businessId, 'access_campaigns');
+    await requireActorHasBusinessCapability(ctx, args.businessId, 'access_customers');
+    const campaign = await getCampaignAnyStateOrThrow(ctx, args.businessId, args.campaignId);
+    if (!isManagementType(campaign.type) || campaign.source === 'smart_manager') return null;
+    return await readManagementCampaignReview(ctx, campaign, Date.now());
+  },
+});
+
+
+const WINBACK_FOLLOW_UP_COPY = {
+  title: 'נשמח לראות אתכם שוב',
+  body: 'עבר זמן מאז הביקור האחרון שלכם. מוזמנים לקפוץ אלינו בביקור הבא ולבדוק מה מחכה לכם בכרטיסייה.',
+};
+
+function winbackStrategyProposal(
+  campaign: Doc<'campaigns'>,
+  learning: ReturnType<typeof learnFromComparableCampaignCohorts>
+) {
+  if (campaign.type !== 'winback' || learning.state !== 'review_strategy' ||
+      campaign.messageBody === WINBACK_FOLLOW_UP_COPY.body) return null;
+  return {
+    ...WINBACK_FOLLOW_UP_COPY,
+    key: hashSmartManagerValue({
+      campaign: campaign._id, strategy: campaignStrategyFingerprint(campaign),
+      contacted: learning.contacted, returned: learning.returned, cohorts: learning.cohortCount,
+      proposal: WINBACK_FOLLOW_UP_COPY,
+    }),
+  };
+}
+
+async function readManagementCampaignReview(ctx: QueryCtx, campaign: Doc<'campaigns'>, now: number) {
+    const runs = await ctx.db
+      .query('campaignRuns')
+      .withIndex('by_campaignId', (q) => q.eq('campaignId', campaign._id))
+      .order('desc')
+      .take(3);
+    const fingerprint = campaignStrategyFingerprint(campaign);
+    const cohorts: Parameters<typeof learnFromComparableCampaignCohorts>[0]['cohorts'] = [];
+    let latest: (NonNullable<ReturnType<typeof recommendCampaignReview>> & { sentAt: number }) | null = null;
+    for (const run of runs) {
+      if (run.businessId !== campaign.businessId ||
+          run.executionKind === 'smart_manager_v1' ||
+          typeof run.sentAt !== 'number' ||
+          run.sentAt + 14 * DAY_MS > now) continue;
+      const measured = run.managementMeasurement;
+      if (!latest && measured?.state === 'complete' && measured.contacted === run.deliveredCount) {
+        const review = recommendCampaignReview({
+          run,
+          measurement: {
+            returnedCustomers14d: measured.returned,
+            rewardRedemptions14d: measured.redemptions,
+          },
+        });
+        if (review) latest = { ...review, sentAt: run.sentAt };
+      }
+      if ((measured && measured.state !== 'complete') ||
+          run.deliveredCount > MANAGEMENT_OUTCOME_COHORT_LIMIT) continue;
+      const logs = await ctx.db
+        .query('messageLog')
+        .withIndex('by_businessId_createdAt', (q) =>
+          q.eq('businessId', campaign.businessId).eq('createdAt', run.sentAt!))
+        .take(MANAGEMENT_OUTCOME_COHORT_LIMIT + 1);
+      if (logs.length > MANAGEMENT_OUTCOME_COHORT_LIMIT) continue;
+      const latestContactAt = Math.max(run.sentAt, ...logs.map(
+        (log) => Math.max(log.createdAt, log._creationTime)
+      ));
+      if (latestContactAt + 14 * DAY_MS > now) continue;
+      const events = await ctx.db
+        .query('events')
+        .withIndex('by_businessId_createdAt', (q) =>
+          q.eq('businessId', campaign.businessId)
+            .gte('createdAt', run.sentAt!)
+            .lte('createdAt', latestContactAt + 14 * DAY_MS))
+        .take(501);
+      if (events.length > 500) continue;
+      const measurement = measureManagementCampaignReturns({ run, logs, events, now });
+      if (!measurement) continue;
+      const review = recommendCampaignReview({ run, measurement });
+      if (!review) continue;
+      if (!latest) latest = { ...review, sentAt: run.sentAt };
+      const cohortLogs = logs.filter((log) =>
+        log.campaignId === run.campaignId &&
+        log.createdAt === run.sentAt &&
+        log.channel === 'in_app' && log.status === 'sent'
+      );
+      cohorts.push({
+        fingerprint: readCohortStrategyFingerprint(cohortLogs),
+        contacted: review.contacted,
+        returned: review.returned,
+        recipientIds: cohortLogs.map((log) => String(log.toUserId)),
+      });
+    }
+    if (!latest) return null;
+    const learning = learnFromComparableCampaignCohorts({ fingerprint, cohorts });
+    return { ...latest, learning, proposal: winbackStrategyProposal(campaign, learning) };
+}
+
+export const applyObservedCampaignStrategy = mutation({
+  args: { businessId: v.id('businesses'), campaignId: v.id('campaigns'), expectedUpdatedAt: v.number(), proposalKey: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await requireActorIsBusinessOwner(ctx, args.businessId);
+    await requireActorHasBusinessCapability(ctx, args.businessId, 'access_customers');
+    const campaign = await getCampaignOrThrow(ctx, args.businessId, args.campaignId);
+    assertCampaignIsNotImmutableSmartManagerExecution(campaign);
+    assertExpectedUpdatedAt({ entity: 'campaign', entityId: campaign._id, expectedUpdatedAt: args.expectedUpdatedAt, actualUpdatedAt: campaign.updatedAt });
+    if (campaign.automationEnabled || campaign.managementDelivery || getScheduleModeFromCampaign(campaign) === 'one_time') {
+      throw new Error('PAUSE_CAMPAIGN_BEFORE_APPLYING_STRATEGY');
+    }
+    const review = await readManagementCampaignReview(ctx, campaign, Date.now());
+    if (!review?.proposal || review.proposal.key !== args.proposalKey) throw new Error('CAMPAIGN_STRATEGY_STALE');
+    const updatedAt = Math.max(Date.now(), campaign.updatedAt + 1);
+    await ctx.db.patch(campaign._id, {
+      messageTitle: review.proposal.title, messageBody: review.proposal.body, updatedAt,
+      ...(campaign.adaptiveWinback ? { adaptiveWinback: { ...campaign.adaptiveWinback, enabled: false } } : {}),
+    });
+    await markCampaignFactsDirty(ctx, args.businessId, 'campaign_strategy_updated', updatedAt);
+    return null;
+  },
+});
+
 export const getManagementCampaignDraft = query({
   args: {
     businessId: v.id('businesses'),
@@ -1078,6 +1407,7 @@ export const getManagementCampaignDraft = query({
       campaignId: campaign._id,
       businessId: campaign.businessId,
       type: campaign.type,
+      quickReviewEditable: campaign.source !== 'smart_manager' && campaign.isActive === true,
       status: normalizeEditableManagementStatus(campaign.status),
       scheduleMode,
       scheduledForAt:
@@ -1089,6 +1419,9 @@ export const getManagementCampaignDraft = query({
       rules: campaign.rules ?? defaults.rules,
       programId: campaign.programId ?? null,
       automationEnabled,
+      winbackProductName: campaign.adaptiveWinback?.productName ?? null,
+      winbackBonusEnabled: campaign.adaptiveWinback?.enabled === true &&
+        campaign.adaptiveWinback.fingerprint === campaignStrategyFingerprint(campaign),
       isRulesLocked: automationEnabled,
       lifecycle:
         campaign.isActive !== true
@@ -1124,10 +1457,11 @@ export const createCampaignDraft = mutation({
     messageBody: v.optional(v.string()),
     rules: v.optional(v.any()),
     programId: v.optional(v.id('loyaltyPrograms')),
+    reuseMatchingWinback: v.optional(v.boolean()),
   },
   handler: async (
     ctx,
-    { businessId, type, title, messageTitle, messageBody, rules, programId }
+    { businessId, type, title, messageTitle, messageBody, rules, programId, reuseMatchingWinback }
   ) => {
     await requireActorHasBusinessCapability(
       ctx,
@@ -1137,13 +1471,35 @@ export const createCampaignDraft = mutation({
     await validateProgramBelongsToBusiness(ctx, businessId, programId);
     const defaults = buildDefaultDraftByType(type);
     const now = Date.now();
+    const audience = normalizeCampaignRules(type, rules);
+    if (type === 'winback' && reuseMatchingWinback && audience.audience === 'inactive_days') {
+      const candidates = await ctx.db.query('campaigns')
+        .withIndex('by_businessId', (q) => q.eq('businessId', businessId))
+        .order('desc').take(201);
+      const matching = candidates.filter((candidate) => {
+        const candidateRules = normalizeCampaignRules(type, candidate.rules);
+        return candidate.type === type && candidate.source !== 'smart_manager' &&
+          candidate.isActive && candidate.archivedAt === undefined &&
+          candidate.programId === programId && candidateRules.audience === 'inactive_days' &&
+          candidateRules.daysInactive === audience.daysInactive;
+      });
+      const active = matching.find((candidate) =>
+        classifyCampaignState(candidate, { now }).isMeaningfullyActive);
+      const draft = matching.find((candidate) =>
+        classifyCampaignState(candidate, { now }).state === 'draft' &&
+        candidate.messageTitle === normalizeText(messageTitle, defaults.messageTitle) &&
+        candidate.messageBody === normalizeText(messageBody, defaults.messageBody));
+      const existing = active ?? draft;
+      if (existing) return { campaignId: existing._id };
+      if (candidates.length === 201) throw new Error('CAMPAIGN_DRAFT_REVIEW_REQUIRED');
+    }
     const campaignId = await ctx.db.insert('campaigns', {
       businessId,
       type,
       title: normalizeText(title, defaults.title),
       messageTitle: normalizeText(messageTitle, defaults.messageTitle),
       messageBody: normalizeText(messageBody, defaults.messageBody),
-      rules: normalizeCampaignRules(type, rules),
+      rules: audience,
       channels: DEFAULT_CHANNELS,
       programId,
       status: 'draft',
@@ -1216,10 +1572,16 @@ export const setCampaignAutomationEnabled = mutation({
     campaignId: v.id('campaigns'),
     enabled: v.boolean(),
     expectedUpdatedAt: v.optional(v.number()),
+    approveWinbackBonus: v.optional(v.object({
+      limit: v.number(),
+      unitCostAgorot: v.number(),
+      budgetAgorot: v.number(),
+      productName: v.optional(v.string()),
+    })),
   },
   handler: async (
     ctx,
-    { businessId, campaignId, enabled, expectedUpdatedAt }
+    { businessId, campaignId, enabled, expectedUpdatedAt, approveWinbackBonus }
   ) => {
     await requireActorHasBusinessCapability(
       ctx,
@@ -1265,6 +1627,36 @@ export const setCampaignAutomationEnabled = mutation({
       updatedAt: now,
     };
 
+    if (approveWinbackBonus) {
+      await requireActorIsBusinessOwner(ctx, businessId);
+      if (!enabled || isAutomationEnabled(campaign.automationEnabled) ||
+          expectedUpdatedAt === undefined || !campaign.programId ||
+          campaign.type !== 'winback' ||
+          normalizeCampaignRules(campaign.type, campaign.rules).audience !== 'inactive_days') {
+        throw new Error('INVALID_ADAPTIVE_WINBACK_APPROVAL');
+      }
+      await validateProgramBelongsToBusiness(ctx, businessId, campaign.programId);
+      validateBonusBudget(approveWinbackBonus);
+      const productName = approveWinbackBonus.productName?.trim();
+      if (approveWinbackBonus.productName !== undefined &&
+          (!productName || productName.length > 80 || /[\r\n]/.test(productName))) {
+        throw new Error('INVALID_CAMPAIGN_PRODUCT_NAME');
+      }
+      const issued = campaign.adaptiveWinback?.issued ?? 0;
+      if (issued >= approveWinbackBonus.limit ||
+          (issued > 0 && campaign.adaptiveWinback?.unitCostAgorot !== approveWinbackBonus.unitCostAgorot)) {
+        throw new Error('INVALID_CAMPAIGN_BONUS_BUDGET');
+      }
+      patchPayload.adaptiveWinback = {
+        ...approveWinbackBonus,
+        ...(productName ? { productName } : {}),
+        issued,
+        enabled: true,
+        fingerprint: campaignStrategyFingerprint(campaign),
+      };
+    } else if (campaign.adaptiveWinback) {
+      patchPayload.adaptiveWinback = { ...campaign.adaptiveWinback, enabled: false };
+    }
     if (enabled) {
       patchPayload.schedule = {
         ...currentSchedule,
@@ -2005,7 +2397,10 @@ export const processManagementDeliveryBatch = internalMutation({
     });
     const type = normalizeManagementType(campaign.type);
     const rules = normalizeCampaignRules(type, campaign.rules);
+    const policy = await loadActiveSmartManagerPolicy(ctx, job.referenceNow);
     const next = { ...job };
+    let issued = campaign.adaptiveWinback?.issued ?? 0;
+    const priorityPeers = await getPriorityCampaignPeers(ctx, campaign, job.referenceNow);
     for (const membership of audience.page) {
       if (
         membership.businessId !== campaign.businessId ||
@@ -2023,36 +2418,49 @@ export const processManagementDeliveryBatch = internalMutation({
       // The index groups each user's memberships, including at page boundaries.
       next.lastMatchedUserId = user._id;
       next.targeted++;
-      const alreadySent =
-        job.mode === 'recurring'
-          ? await hasAutomationHistory(
-              ctx,
-              campaign._id,
-              user._id,
-              type,
-              job.referenceNow
-            )
+      const cooldownMs = policy.config.recipientContactCooldownDays * DAY_MS;
+      const stage = job.mode === 'recurring'
+        ? await recurringContactStage(ctx, campaign, user._id, type, job.referenceNow, cooldownMs)
+        : null;
+      const alreadySent = job.mode === 'recurring'
+          ? !stage
           : !!(await ctx.db
               .query('messageLog')
               .withIndex('by_campaignId_toUserId', (q) =>
                 q.eq('campaignId', campaign._id).eq('toUserId', user._id)
               )
               .first());
-      if (alreadySent) continue;
+      if (alreadySent || (await hasConflictingCampaignContact(ctx, {
+        businessId: campaign.businessId,
+        userId: user._id,
+        campaignId: campaign._id,
+        now: job.referenceNow,
+        cooldownDays: policy.config.recipientContactCooldownDays,
+      }))) continue;
+      if (await hasEligiblePriorityPeer(ctx, priorityPeers, campaign, stage ?? 'message', user._id, job.referenceNow, cooldownMs)) continue;
+      if (stage) {
+        if (await deliverRecurringContact(ctx, campaign, user._id, stage, job.referenceNow, issued)) {
+          next.sent++;
+          if (stage === 'bonus') issued++;
+        }
+        continue;
+      }
       await ctx.db.insert('messageLog', {
         businessId: campaign.businessId,
         campaignId: campaign._id,
         toUserId: user._id,
         channel: 'in_app',
         status: 'sent',
+        inboxPayload: buildCampaignInboxSnapshot(campaign),
         createdAt: job.referenceNow,
       });
-      const key =
-        job.mode === 'recurring'
-          ? ['campaign_automation', campaign._id, job.referenceNow].join(':')
-          : undefined;
-      await attemptCampaignPushDelivery(ctx, campaign, user._id, key);
+      await attemptCampaignPushDelivery(ctx, campaign, user._id);
       next.sent++;
+    }
+    if (campaign.adaptiveWinback && issued !== campaign.adaptiveWinback.issued) {
+      await ctx.db.patch(campaign._id, {
+        adaptiveWinback: { ...campaign.adaptiveWinback, issued },
+      });
     }
     if (!audience.isDone) {
       next.cursor = audience.continueCursor;
@@ -2427,7 +2835,9 @@ async function inboxItems(ctx: QueryCtx, logs: Doc<'messageLog'>[]) {
           : null;
       const payloadBody =
         inboxPayload && typeof inboxPayload.body === 'string'
-          ? inboxPayload.body
+          ? (readBonusGrant(log)?.redeemedEventId || readBonusGrant(log)?.redeemedAt)
+            ? `${inboxPayload.body}\nההטבה מומשה.`
+            : inboxPayload.body
           : null;
       const destinationHref =
         inboxPayload && typeof inboxPayload.destinationHref === 'string'
@@ -2512,5 +2922,58 @@ export const listInboxForCustomerPage = query({
         numItems: Math.min(25, Math.max(1, paginationOpts.numItems)),
       });
     return { ...page, page: await inboxItems(ctx, page.page) };
+  },
+});
+
+export const listCampaignProductOffers = query({
+  args: { businessId: v.id('businesses'), customerUserId: v.id('users') },
+  returns: v.array(v.object({ messageId: v.id('messageLog'), productName: v.string(), expiresAt: v.number() })),
+  handler: async (ctx, { businessId, customerUserId }) => {
+    await requireActorHasBusinessCapability(ctx, businessId, 'scanner_access');
+    const membershipRows = await ctx.db.query('memberships')
+      .withIndex('by_userId_businessId', (q) => q.eq('userId', customerUserId).eq('businessId', businessId))
+      .take(26);
+    if (membershipRows.length > 25) throw new Error('CAMPAIGN_PRODUCT_SCOPE_LIMIT');
+    const result = [];
+    for (const programId of new Set(membershipRows.filter((row) => row.isActive).map((row) => row.programId))) {
+      const log = await latestProgramBonus(ctx, { businessId, userId: customerUserId, programId });
+      const grant = log && readBonusGrant(log);
+      if (log && grant?.programId === programId && grant.productName &&
+          grant.redeemedAt === undefined && grant.expiresAt > Date.now()) {
+        result.push({ messageId: log._id, productName: grant.productName, expiresAt: grant.expiresAt });
+      }
+    }
+    return result;
+  },
+});
+
+export const redeemCampaignProductOffer = mutation({
+  args: { businessId: v.id('businesses'), customerUserId: v.id('users'), messageId: v.id('messageLog') },
+  returns: v.object({ redeemedAt: v.number(), alreadyRedeemed: v.boolean() }),
+  handler: async (ctx, { businessId, customerUserId, messageId }) => {
+    const { actor } = await requireActorHasBusinessCapability(ctx, businessId, 'scanner_access');
+    const log = await ctx.db.get(messageId);
+    const grant = log && readBonusGrant(log);
+    if (!log || !grant?.productName || !grant.programId || log.businessId !== businessId ||
+        log.toUserId !== customerUserId || actor._id === customerUserId ||
+        log.dedupeKey !== bonusGrantKey(businessId, grant.programId)) {
+      throw new Error('CAMPAIGN_PRODUCT_NOT_AVAILABLE');
+    }
+    if (grant.redeemedAt !== undefined) return { redeemedAt: grant.redeemedAt, alreadyRedeemed: true };
+    const now = Date.now();
+    if (grant.expiresAt <= now) throw new Error('CAMPAIGN_PRODUCT_EXPIRED');
+    const [customer, membership] = await Promise.all([
+      ctx.db.get(customerUserId),
+      ctx.db.query('memberships').withIndex('by_userId_programId', (q) =>
+        q.eq('userId', customerUserId).eq('programId', grant.programId!))
+        .filter((q) => q.eq(q.field('isActive'), true)).first(),
+    ]);
+    if (!customer?.isActive || membership?.businessId !== businessId) {
+      throw new Error('CAMPAIGN_PRODUCT_NOT_AVAILABLE');
+    }
+    await ctx.db.patch(messageId, {
+      inboxPayload: { ...log.inboxPayload, adaptiveWinbackBonus: { ...grant, redeemedAt: now, redeemedBy: actor._id } },
+    });
+    return { redeemedAt: now, alreadyRedeemed: false };
   },
 });

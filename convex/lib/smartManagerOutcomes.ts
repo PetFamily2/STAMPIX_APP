@@ -51,6 +51,34 @@ const OUTCOME_COUNTER_KEY_BY_STATE: Record<
   not_eligible: 'notEligibleCount',
 };
 
+// Descriptive, non-causal measurement. Never treat an open window as a failure
+// or combine overlapping/superseded recipients with comparable closed windows.
+// Twenty observations is a conservative initial review floor, not significance
+// or a universal target. This does not authorize sending or incentives.
+export const SMART_MANAGER_MIN_CLOSED_OUTCOMES_FOR_REVIEW = 20;
+
+export function assessSmartManagerReturnEvidence(
+  counters: SmartManagerOutcomeCounters
+) {
+  const { awaitingReturnCount, returnedAfterCampaignCount, windowExpiredCount } =
+    counters;
+  const closedOutcomeCount = returnedAfterCampaignCount + windowExpiredCount;
+  const state =
+    awaitingReturnCount > 0
+      ? ('awaiting_windows' as const)
+      : closedOutcomeCount < SMART_MANAGER_MIN_CLOSED_OUTCOMES_FOR_REVIEW
+        ? ('insufficient_evidence' as const)
+        : ('ready_for_review' as const);
+  return {
+    state,
+    closedOutcomeCount,
+    observedReturnRate:
+      state === 'ready_for_review'
+        ? returnedAfterCampaignCount / closedOutcomeCount
+        : null,
+  };
+}
+
 export function emptySmartManagerOutcomeCounters(): SmartManagerOutcomeCounters {
   return {
     awaitingReturnCount: 0,

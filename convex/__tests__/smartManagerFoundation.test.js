@@ -1420,10 +1420,10 @@ describe('Pass B bounded and incremental evaluation', () => {
     }
     expect(
       [...expandSmartManagerRefreshDomains(['events'], true)].sort()
-    ).toEqual(['events', 'memberships', 'programs']);
+    ).toEqual(['campaigns', 'events', 'memberships', 'programs']);
     expect(
       [...expandSmartManagerRefreshDomains(['entitlements'], true)].sort()
-    ).toEqual(['campaigns', 'entitlements']);
+    ).toEqual(['campaigns', 'entitlements', 'events', 'memberships', 'programs']);
   });
 
   test('legacy snapshots missing invite_businesses stay readable and new snapshots write it', async () => {

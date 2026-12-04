@@ -1,7 +1,8 @@
 import { useConvexAuth, usePaginatedQuery, useQuery } from 'convex/react';
 import { type Href, router } from 'expo-router';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  Pressable,
   ScrollView,
   StyleSheet,
   useWindowDimensions,
@@ -28,6 +29,7 @@ import { BUSINESS_WEB_TOKENS as TOKENS } from '@/lib/design/businessWebTokens';
 import {
   CUSTOMER_ROUTES,
   customerBusinessRoute,
+  resolveCustomerInboxDestination,
   resolveWalletPreviewCardRoute,
 } from '@/lib/navigation/customerRoutes';
 import { flexDirection, rtlBaseText } from '@/lib/rtl';
@@ -57,6 +59,9 @@ export default function WalletWebScreen() {
   const { isAuthenticated } = useConvexAuth();
   const sessionContext = useSessionContext();
   const pendingJoinChecked = useRef(false);
+  const [expandedMessageId, setExpandedMessageId] = useState<string | null>(
+    null
+  );
 
   useEffect(() => {
     if (!isAuthenticated || pendingJoinChecked.current) {
@@ -85,7 +90,7 @@ export default function WalletWebScreen() {
     api.memberships.byCustomerBusinesses,
     isAuthenticated ? {} : 'skip'
   );
-  const { results: inbox, status: inboxStatus } = usePaginatedQuery(
+  const { results: inbox } = usePaginatedQuery(
     api.campaigns.listInboxForCustomerPage,
     isAuthenticated ? {} : 'skip',
     { initialNumItems: 3 }
@@ -189,19 +194,40 @@ export default function WalletWebScreen() {
       {inbox.length > 0 ? (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>הודעות</Text>
-          {inbox.slice(0, 3).map((item) => (
-            <View key={String(item.messageId)} style={styles.message}>
-              <Text style={styles.messageTitle}>{item.businessName}</Text>
-              <Text style={styles.messageBody}>{item.title}</Text>
-            </View>
-          ))}
-          {inboxStatus === 'CanLoadMore' || inbox.length > 3 ? (
-            <PwaButton
-              label="לכל ההודעות"
-              variant="quiet"
-              onPress={() => router.push(CUSTOMER_ROUTES.rewards)}
-            />
-          ) : null}
+          {inbox.slice(0, 3).map((item) => {
+            const id = String(item.messageId);
+            const expanded = expandedMessageId === id;
+            const destination = expanded
+              ? resolveCustomerInboxDestination(item.destinationHref)
+              : null;
+            return (
+              <View key={id} style={styles.message}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded }}
+                  onPress={() => setExpandedMessageId(expanded ? null : id)}
+                >
+                  <Text style={styles.messageTitle}>{item.businessName}</Text>
+                  <Text style={styles.messageBody}>{item.title}</Text>
+                </Pressable>
+                {expanded ? (
+                  <Text style={styles.messageBody}>{item.body}</Text>
+                ) : null}
+                {destination ? (
+                  <PwaButton
+                    label="פתיחה"
+                    variant="quiet"
+                    onPress={() => router.push(destination)}
+                  />
+                ) : null}
+              </View>
+            );
+          })}
+          <PwaButton
+            label="לכל ההודעות"
+            variant="quiet"
+            onPress={() => router.push(CUSTOMER_ROUTES.rewards)}
+          />
         </View>
       ) : null}
 

@@ -8,6 +8,12 @@ import {
   WebScannerCommands,
 } from '../../lib/web-scanner/command';
 import {
+  type HeldQr,
+  noteContinuousQr,
+  SAME_QR_COOLDOWN_MS,
+  sameCustomerStillProtected,
+} from '../../lib/web-scanner/continuousScan';
+import {
   attachCameraLifecycle,
   WebQrController,
 } from '../../lib/web-scanner/controller';
@@ -25,6 +31,8 @@ import {
 } from '../../lib/web-scanner/savedCamera';
 import { initialScannerState } from '../../lib/web-scanner/state';
 import {
+  SCAN_HINTS,
+  scannerErrorGuidance,
   scannerErrorLabel,
   scannerNeedsSubscription,
   scannerSuccessLabel,
@@ -49,7 +57,14 @@ export default function BusinessScanner(props: {
   const camera = useRef<WebQrController | null>(null);
   const commands = useRef<WebScannerCommands | null>(null);
   const lockLease = useRef<Promise<void>>(Promise.resolve());
-  const recentQr = useRef<{ value: string; until: number } | null>(null);
+  const heldQrByProgram = useRef(new Map<string, HeldQr>());
+  const parkedUndo = useRef<{
+    session: Record<string, any>;
+    receipt: Record<string, any>;
+    runtimeId: string;
+    programId: string;
+  } | null>(null);
+  const restoreParked = useRef<(() => boolean) | null>(null);
   const autoStamp = useRef<string | null>(null);
   const resetScan = useRef<(() => boolean) | null>(null);
   const [cameraSaved, setCameraSaved] = useState(() =>
@@ -57,6 +72,10 @@ export default function BusinessScanner(props: {
   );
   const [state, setState] = useState(initialCommand);
   const [cameraState, setCameraState] = useState(initialScannerState);
+  const [scanHint, setScanHint] = useState<keyof typeof SCAN_HINTS | null>(
+    null
+  );
+  const [waitingForCode, setWaitingForCode] = useState(false);
   const [blocked, setBlocked] = useState<string | null>('מכינים');
   const [benefits, setBenefits] = useState<
     Array<{ rewardId: string; title: string }>
@@ -111,6 +130,7 @@ export default function BusinessScanner(props: {
     if (!element || !props.enabled) return;
     setBlocked('מכינים את הסורק');
     setArmed(null);
+    setScanHint(null);
     setState(initialCommand);
     setCameraState(initialScannerState);
     let disposed = false;
@@ -147,6 +167,11 @@ export default function BusinessScanner(props: {
       programId: props.programId,
       runtimeId: recovery.identity.runtimeId,
       deviceId: recovery.identity.deviceId,
+    };
+    const readHeld = () => heldQrByProgram.current.get(scope.programId) ?? null;
+    const writeHeld = (held: HeldQr | null) => {
+      if (held) heldQrByProgram.current.set(scope.programId, held);
+      else heldQrByProgram.current.delete(scope.programId);
     };
     const valid = () =>
       !disposed &&
@@ -197,13 +222,45 @@ export default function BusinessScanner(props: {
                     }
                   : undefined,
               onState: (next) => {
-                if (!disposed) {
-                  setArmed(null);
-                  setState(next);
+                if (!valid()) return;
+                if (next.phase === 'SUCCESS') {
+                  const parked = parkedUndo.current;
+                  if (
+                    parked &&
+                    next.receipt &&
+                    parked.receipt.eventId !== next.receipt.eventId
+                  ) {
+                    parkedUndo.current = null;
+                  }
+                  const id = next.session?.customerUserId;
+                  const held = readHeld();
+                  if (id && held && held.customerId !== String(id)) {
+                    writeHeld({
+                      ...held,
+                      customerId: String(id),
+                      acceptAfter: Date.now() + SAME_QR_COOLDOWN_MS,
+                    });
+                  }
                 }
+                setArmed(null);
+                setState(next);
               },
             });
             commands.current = engine;
+            restoreParked.current = () => {
+              const parked = parkedUndo.current;
+              if (!parked || parked.programId !== scope.programId) return false;
+              scope.runtimeId = parked.runtimeId;
+              return engine.restoreUndo(parked.session, parked.receipt);
+            };
+            const look = (qr: string | null) =>
+              noteContinuousQr({
+                qr,
+                now: Date.now(),
+                phase: engine.state.phase,
+                canStartScan: current.current.canStartScan !== false,
+                held: readHeld(),
+              });
             resetScan.current = () => {
               if (!engine.reset()) return false;
               try {
@@ -227,6 +284,32 @@ export default function BusinessScanner(props: {
               isVisible: () => document.visibilityState === 'visible',
               capture: createFrameCapture(element),
               createDecoder: makeDecoder,
+              onEmptyDecode: () => {
+                qrReference = null;
+                if (valid()) writeHeld(look(null).held);
+              },
+              acceptDecode: () => {
+                if (!valid()) return false;
+                const decision = look(qrReference);
+                if (decision.action === 'ignore') {
+                  writeHeld(decision.held);
+                  if (
+                    qrReference &&
+                    ['CAMERA_READY', 'IDLE', 'SUCCESS'].includes(
+                      engine.state.phase
+                    )
+                  ) {
+                    setScanHint(
+                      current.current.canStartScan === false
+                        ? 'programUnavailable'
+                        : 'heldQr'
+                    );
+                  }
+                } else {
+                  setScanHint(null);
+                }
+                return decision.action === 'decode';
+              },
               onState: (next) => {
                 if (disposed) return;
                 setCameraState(next);
@@ -234,27 +317,32 @@ export default function BusinessScanner(props: {
                 if (next.status === 'locked' && qrReference) {
                   const data = qrReference;
                   qrReference = null;
-                  if (current.current.canStartScan === false || !data) return;
-                  const now = Date.now();
+                  const decision = look(data);
+                  if (decision.action !== 'decode') {
+                    writeHeld(decision.held);
+                    capture.continueScanning();
+                    return;
+                  }
                   if (
-                    recentQr.current?.value === data &&
-                    now < recentQr.current.until
+                    decision.reset &&
+                    engine.state.phase === 'SUCCESS' &&
+                    engine.state.session &&
+                    engine.state.receipt
                   ) {
+                    parkedUndo.current = {
+                      session: engine.state.session,
+                      receipt: engine.state.receipt,
+                      runtimeId: scope.runtimeId,
+                      programId: scope.programId,
+                    };
+                  }
+                  if (decision.reset && !resetScan.current?.()) {
+                    // Keep the code held so a failed reset cannot stamp every frame.
+                    writeHeld(decision.held);
                     capture.continueScanning();
                     return;
                   }
-                  const phase = engine.state.phase;
-                  if (phase === 'SUCCESS' || phase === 'ERROR') {
-                    if (!resetScan.current?.()) {
-                      capture.continueScanning();
-                      return;
-                    }
-                  }
-                  if (!['IDLE', 'CAMERA_READY'].includes(engine.state.phase)) {
-                    capture.continueScanning();
-                    return;
-                  }
-                  recentQr.current = { value: data, until: now + 30_000 };
+                  writeHeld(decision.held);
                   void engine.decode(data);
                 }
               },
@@ -293,6 +381,7 @@ export default function BusinessScanner(props: {
       commands.current?.invalidate();
       commands.current = null;
       resetScan.current = null;
+      restoreParked.current = null;
       releaseLock?.();
       window.removeEventListener('online', onNetwork);
       window.removeEventListener('offline', onNetwork);
@@ -362,17 +451,47 @@ export default function BusinessScanner(props: {
   ]);
   useEffect(() => {
     if (state.phase !== 'READY_FOR_ACTION' || !state.session) return;
+    const held = heldQrByProgram.current.get(current.current.programId);
+    const resolvedId = state.session.customerUserId
+      ? String(state.session.customerUserId)
+      : null;
+    if (
+      sameCustomerStillProtected({
+        heldCustomerId: held?.customerId ?? null,
+        resolvedCustomerId: resolvedId,
+        now: Date.now(),
+        acceptAfter: held?.acceptAfter ?? 0,
+      })
+    ) {
+      if (!restoreParked.current?.()) resetScan.current?.();
+      setScanHint('sameCustomer');
+      camera.current?.continueScanning();
+      return;
+    }
     if (state.session.resolution === 'REDEEM_AVAILABLE') return;
     const sessionId = String(state.session.scanSessionId ?? '');
     if (!sessionId || autoStamp.current === sessionId) return;
     autoStamp.current = sessionId;
+    parkedUndo.current = null;
     navigator.vibrate?.(80);
     void commands.current?.action('stamp');
   }, [state.phase, state.session]);
   useEffect(() => {
-    if (state.phase !== 'SUCCESS' && state.phase !== 'ERROR') return;
+    if (!['SUCCESS', 'ERROR', 'OFFLINE'].includes(state.phase)) return;
     camera.current?.continueScanning();
   }, [state.phase]);
+  useEffect(() => {
+    setWaitingForCode(false);
+    if (
+      !visible ||
+      cameraState.status !== 'scanning' ||
+      state.phase !== 'CAMERA_READY'
+    ) {
+      return;
+    }
+    const timeout = window.setTimeout(() => setWaitingForCode(true), 5_000);
+    return () => window.clearTimeout(timeout);
+  }, [visible, cameraState.status, state.phase]);
   const ready = state.phase === 'READY_FOR_ACTION';
   const success = state.phase === 'SUCCESS';
   const cameraActive =
@@ -393,15 +512,27 @@ export default function BusinessScanner(props: {
       : null;
   const nextCustomer = () => {
     if (!resetScan.current?.()) return;
+    setScanHint(null);
     camera.current?.continueScanning();
   };
+  const scanError = state.phase === 'ERROR' || state.phase === 'OFFLINE';
+  const visibleHint =
+    cameraState.status === 'scanning' &&
+    ['IDLE', 'CAMERA_READY', 'SUCCESS'].includes(state.phase)
+      ? scanHint
+        ? SCAN_HINTS[scanHint]
+        : waitingForCode && state.phase === 'CAMERA_READY'
+          ? SCAN_HINTS.noQr
+          : null
+      : null;
   const showPanel =
     !!blocked ||
     cameraState.status === 'idle' ||
     cameraError ||
     ready ||
     success ||
-    state.phase === 'ERROR' ||
+    scanError ||
+    !!visibleHint ||
     state.phase === 'UNKNOWN_OUTCOME';
   const busy = [
     'QR_LOCKED',
@@ -479,8 +610,17 @@ export default function BusinessScanner(props: {
           {cameraError ? (
             <p role="alert">{cameraStatusMessage(cameraState.status)}</p>
           ) : null}
-          {state.phase === 'ERROR' ? (
-            <p role="alert">{scannerErrorLabel(state.code)}</p>
+          {scanError ? (
+            <div className="sx-scan-error" role="alert">
+              <strong>{scannerErrorLabel(state.code)}</strong>
+              <p>{scannerErrorGuidance(state.code)}</p>
+            </div>
+          ) : null}
+          {visibleHint && !blocked ? (
+            <output className="sx-scan-hint">{visibleHint}</output>
+          ) : null}
+          {state.phase === 'UNKNOWN_OUTCOME' ? (
+            <p role="alert">הפעולה נשלחה. בודקים אם נשמרה לפני סריקה נוספת.</p>
           ) : null}
           {scannerNeedsSubscription(state.code) && state.phase === 'ERROR' ? (
             props.canManageSubscription && props.onManageSubscription ? (
@@ -616,7 +756,9 @@ export default function BusinessScanner(props: {
                 נסו שוב
               </button>
             ) : null}
-            {state.phase !== 'IDLE' || cameraActive ? (
+            {!success &&
+            state.phase !== 'UNKNOWN_OUTCOME' &&
+            (state.phase !== 'IDLE' || cameraActive) ? (
               <button
                 type="button"
                 disabled={busy || !!blocked || requestingCamera}
@@ -660,6 +802,8 @@ const SCANNER_CHROME = `
 @keyframes sx-feedback{0%{opacity:0}20%,65%{opacity:.85}100%{opacity:0}}
 @media (prefers-reduced-motion:reduce){.sx-target[data-scanning=true] .sx-scan-line{animation:none;opacity:.65;top:50%}.sx-target[data-feedback]::before,.sx-check{animation:none}}
 .sx-copy{display:flex;flex-direction:column;gap:12px}
+.sx-scan-hint{color:${TOKENS.colors.textSecondary};line-height:1.6;text-align:right;overflow-wrap:anywhere}
+.sx-scan-error{display:grid;gap:4px;padding:12px;border-radius:${TOKENS.radii.md}px;border:1px solid ${TOKENS.colors.danger};background:${TOKENS.colors.dangerSubtle};color:${TOKENS.colors.danger};text-align:right;overflow-wrap:anywhere}
 .sx-actions{display:flex;flex-direction:column;gap:8px}
 .sx-scan button{min-height:${TOKENS.control.height}px;padding:12px;border-radius:${TOKENS.radii.md}px;border:1px solid ${TOKENS.colors.borderStrong};background:${TOKENS.colors.elevatedSurface};color:${TOKENS.colors.primary};font:600 16px/1.4 Heebo,Arial,sans-serif;cursor:pointer}
 .sx-scan button.primary{background:${TOKENS.colors.primary};border-color:${TOKENS.colors.primary};color:${TOKENS.colors.elevatedSurface}}

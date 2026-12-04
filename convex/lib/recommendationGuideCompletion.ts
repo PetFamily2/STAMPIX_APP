@@ -23,6 +23,7 @@ export type RecommendationCompletionSnapshot = {
   campaignLifecycle?: string;
   scheduledEvidenceChanged?: boolean;
   inactiveCustomerCount?: number;
+  inactiveActionCovered?: boolean;
   nearRewardCustomerCount?: number;
   pendingInvitationCount?: number;
   campaignQuotaUsage?: number;
@@ -83,8 +84,9 @@ export function isRecommendationCompletionSatisfied(
       );
     case 'retention.reengage_inactive':
       return (
-        snapshot.inactiveCustomerCount !== undefined &&
-        snapshot.inactiveCustomerCount < 1
+        snapshot.inactiveActionCovered === true ||
+        (snapshot.inactiveCustomerCount !== undefined &&
+          snapshot.inactiveCustomerCount < 1)
       );
     case 'growth.near_reward':
       return (

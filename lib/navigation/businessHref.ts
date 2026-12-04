@@ -13,7 +13,7 @@ export function businessHref(platform: string, path: string): Href & string {
       '/business/campaign/[campaignId]',
     '/(authenticated)/(business)/cards/campaigns': '/business/campaigns',
     '/(authenticated)/(business)/settings-business-referrals':
-      '/business/referrals',
+      '/business/customer-referrals',
     '/(authenticated)/(business)/settings-business-invite-businesses':
       '/business/referrals',
   };

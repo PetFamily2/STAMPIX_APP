@@ -253,6 +253,17 @@ export class WebScannerCommands {
       responseReceived = true;
       if (generation !== this.generation || !this.deps.current()) return;
       if (operation === 'resolve') {
+        // A result returned by the receipt API can be a terminal rejection,
+        // not a lost response or a successful resolve with a missing session.
+        if (
+          this.deps.transport.supportsOperationReceipt &&
+          typeof result.commandFailureCode === 'string' &&
+          result.commandFailureCode.length > 0
+        ) {
+          this.clearUncertainty();
+          this.emit('ERROR', { code: result.commandFailureCode });
+          return;
+        }
         if (
           !result.scanSessionId ||
           typeof result.sessionExpiresAt !== 'number'
@@ -425,6 +436,29 @@ export class WebScannerCommands {
   reset() {
     if (this.busy || this.blocked) return false;
     this.state = initialCommand;
+    this.deps.onState(this.state);
+    return true;
+  }
+  /** Put a confirmed receipt back without touching an in-flight command. */
+  restoreUndo(session: Receipt, receipt: Receipt) {
+    if (this.busy || this.blocked || !session || !receipt) return false;
+    if (
+      ![
+        'IDLE',
+        'CAMERA_READY',
+        'READY_FOR_ACTION',
+        'ERROR',
+        'OFFLINE',
+      ].includes(this.state.phase)
+    )
+      return false;
+    this.state = {
+      phase: 'SUCCESS',
+      code: null,
+      session,
+      receipt,
+      operation: null,
+    };
     this.deps.onState(this.state);
     return true;
   }
