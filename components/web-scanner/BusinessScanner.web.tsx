@@ -31,6 +31,8 @@ import {
 } from '../../lib/web-scanner/savedCamera';
 import { initialScannerState } from '../../lib/web-scanner/state';
 import {
+  SCAN_HINTS,
+  scannerErrorGuidance,
   scannerErrorLabel,
   scannerNeedsSubscription,
   scannerSuccessLabel,
@@ -70,6 +72,10 @@ export default function BusinessScanner(props: {
   );
   const [state, setState] = useState(initialCommand);
   const [cameraState, setCameraState] = useState(initialScannerState);
+  const [scanHint, setScanHint] = useState<keyof typeof SCAN_HINTS | null>(
+    null
+  );
+  const [waitingForCode, setWaitingForCode] = useState(false);
   const [blocked, setBlocked] = useState<string | null>('מכינים');
   const [benefits, setBenefits] = useState<
     Array<{ rewardId: string; title: string }>
@@ -124,6 +130,7 @@ export default function BusinessScanner(props: {
     if (!element || !props.enabled) return;
     setBlocked('מכינים את הסורק');
     setArmed(null);
+    setScanHint(null);
     setState(initialCommand);
     setCameraState(initialScannerState);
     let disposed = false;
@@ -286,6 +293,20 @@ export default function BusinessScanner(props: {
                 const decision = look(qrReference);
                 if (decision.action === 'ignore') {
                   writeHeld(decision.held);
+                  if (
+                    qrReference &&
+                    ['CAMERA_READY', 'IDLE', 'SUCCESS'].includes(
+                      engine.state.phase
+                    )
+                  ) {
+                    setScanHint(
+                      current.current.canStartScan === false
+                        ? 'programUnavailable'
+                        : 'heldQr'
+                    );
+                  }
+                } else {
+                  setScanHint(null);
                 }
                 return decision.action === 'decode';
               },
@@ -443,6 +464,7 @@ export default function BusinessScanner(props: {
       })
     ) {
       if (!restoreParked.current?.()) resetScan.current?.();
+      setScanHint('sameCustomer');
       camera.current?.continueScanning();
       return;
     }
@@ -458,6 +480,18 @@ export default function BusinessScanner(props: {
     if (!['SUCCESS', 'ERROR', 'OFFLINE'].includes(state.phase)) return;
     camera.current?.continueScanning();
   }, [state.phase]);
+  useEffect(() => {
+    setWaitingForCode(false);
+    if (
+      !visible ||
+      cameraState.status !== 'scanning' ||
+      state.phase !== 'CAMERA_READY'
+    ) {
+      return;
+    }
+    const timeout = window.setTimeout(() => setWaitingForCode(true), 5_000);
+    return () => window.clearTimeout(timeout);
+  }, [visible, cameraState.status, state.phase]);
   const ready = state.phase === 'READY_FOR_ACTION';
   const success = state.phase === 'SUCCESS';
   const cameraActive =
@@ -478,15 +512,27 @@ export default function BusinessScanner(props: {
       : null;
   const nextCustomer = () => {
     if (!resetScan.current?.()) return;
+    setScanHint(null);
     camera.current?.continueScanning();
   };
+  const scanError = state.phase === 'ERROR' || state.phase === 'OFFLINE';
+  const visibleHint =
+    cameraState.status === 'scanning' &&
+    ['IDLE', 'CAMERA_READY', 'SUCCESS'].includes(state.phase)
+      ? scanHint
+        ? SCAN_HINTS[scanHint]
+        : waitingForCode && state.phase === 'CAMERA_READY'
+          ? SCAN_HINTS.noQr
+          : null
+      : null;
   const showPanel =
     !!blocked ||
     cameraState.status === 'idle' ||
     cameraError ||
     ready ||
     success ||
-    state.phase === 'ERROR' ||
+    scanError ||
+    !!visibleHint ||
     state.phase === 'UNKNOWN_OUTCOME';
   const busy = [
     'QR_LOCKED',
@@ -564,13 +610,17 @@ export default function BusinessScanner(props: {
           {cameraError ? (
             <p role="alert">{cameraStatusMessage(cameraState.status)}</p>
           ) : null}
-          {state.phase === 'ERROR' ? (
-            <p role="alert">{scannerErrorLabel(state.code)}</p>
+          {scanError ? (
+            <div className="sx-scan-error" role="alert">
+              <strong>{scannerErrorLabel(state.code)}</strong>
+              <p>{scannerErrorGuidance(state.code)}</p>
+            </div>
+          ) : null}
+          {visibleHint && !blocked ? (
+            <output className="sx-scan-hint">{visibleHint}</output>
           ) : null}
           {state.phase === 'UNKNOWN_OUTCOME' ? (
-            <p role="alert">
-              הפעולה נשלחה. בודקים אם נשמרה לפני סריקה נוספת.
-            </p>
+            <p role="alert">הפעולה נשלחה. בודקים אם נשמרה לפני סריקה נוספת.</p>
           ) : null}
           {scannerNeedsSubscription(state.code) && state.phase === 'ERROR' ? (
             props.canManageSubscription && props.onManageSubscription ? (
@@ -752,6 +802,8 @@ const SCANNER_CHROME = `
 @keyframes sx-feedback{0%{opacity:0}20%,65%{opacity:.85}100%{opacity:0}}
 @media (prefers-reduced-motion:reduce){.sx-target[data-scanning=true] .sx-scan-line{animation:none;opacity:.65;top:50%}.sx-target[data-feedback]::before,.sx-check{animation:none}}
 .sx-copy{display:flex;flex-direction:column;gap:12px}
+.sx-scan-hint{color:${TOKENS.colors.textSecondary};line-height:1.6;text-align:right;overflow-wrap:anywhere}
+.sx-scan-error{display:grid;gap:4px;padding:12px;border-radius:${TOKENS.radii.md}px;border:1px solid ${TOKENS.colors.danger};background:${TOKENS.colors.dangerSubtle};color:${TOKENS.colors.danger};text-align:right;overflow-wrap:anywhere}
 .sx-actions{display:flex;flex-direction:column;gap:8px}
 .sx-scan button{min-height:${TOKENS.control.height}px;padding:12px;border-radius:${TOKENS.radii.md}px;border:1px solid ${TOKENS.colors.borderStrong};background:${TOKENS.colors.elevatedSurface};color:${TOKENS.colors.primary};font:600 16px/1.4 Heebo,Arial,sans-serif;cursor:pointer}
 .sx-scan button.primary{background:${TOKENS.colors.primary};border-color:${TOKENS.colors.primary};color:${TOKENS.colors.elevatedSurface}}

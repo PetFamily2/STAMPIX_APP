@@ -253,6 +253,17 @@ export class WebScannerCommands {
       responseReceived = true;
       if (generation !== this.generation || !this.deps.current()) return;
       if (operation === 'resolve') {
+        // A result returned by the receipt API can be a terminal rejection,
+        // not a lost response or a successful resolve with a missing session.
+        if (
+          this.deps.transport.supportsOperationReceipt &&
+          typeof result.commandFailureCode === 'string' &&
+          result.commandFailureCode.length > 0
+        ) {
+          this.clearUncertainty();
+          this.emit('ERROR', { code: result.commandFailureCode });
+          return;
+        }
         if (
           !result.scanSessionId ||
           typeof result.sessionExpiresAt !== 'number'
