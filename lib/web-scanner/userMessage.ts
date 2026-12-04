@@ -6,7 +6,7 @@ const ERROR_LABELS: Record<string, string> = {
   PLAN_LIMIT_REACHED: 'המכסה מלאה',
   FEATURE_NOT_AVAILABLE: 'לא כלול במסלול',
   RATE_LIMITED: 'כבר נוספה חותמת',
-  TOKEN_ALREADY_USED: 'הקוד כבר נוצל',
+  TOKEN_ALREADY_USED: 'הקוד כבר נוצל. בקשו מהלקוח להציג קוד חדש.',
   EXPIRED_TOKEN: 'הקוד פג',
   INVALID_QR: 'קוד לא תקין',
   NOT_AUTHORIZED: 'אין הרשאה',

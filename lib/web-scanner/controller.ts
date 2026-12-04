@@ -19,6 +19,8 @@ type ScannerDependencies = {
   onState: (state: ScannerState) => void;
   /** Return false to keep decoding this frame without locking or notifying. */
   acceptDecode?: () => boolean;
+  /** A successfully inspected frame contained no QR. */
+  onEmptyDecode?: () => void;
   now?: () => number;
   schedule?: (
     callback: () => void,
@@ -296,6 +298,7 @@ export class WebQrController {
             this.emit({ type: 'decoded', length: result.length });
             return;
           }
+          this.deps.onEmptyDecode?.();
         }
       }
       if (this.now() - this.lastProgress > 8000) {

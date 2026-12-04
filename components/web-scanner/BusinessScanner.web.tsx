@@ -9,8 +9,8 @@ import {
 } from '../../lib/web-scanner/command';
 import {
   type HeldQr,
-  SAME_QR_COOLDOWN_MS,
   noteContinuousQr,
+  SAME_QR_COOLDOWN_MS,
   sameCustomerStillProtected,
 } from '../../lib/web-scanner/continuousScan';
 import {
@@ -55,11 +55,12 @@ export default function BusinessScanner(props: {
   const camera = useRef<WebQrController | null>(null);
   const commands = useRef<WebScannerCommands | null>(null);
   const lockLease = useRef<Promise<void>>(Promise.resolve());
-  const heldQr = useRef<HeldQr | null>(null);
+  const heldQrByProgram = useRef(new Map<string, HeldQr>());
   const parkedUndo = useRef<{
     session: Record<string, any>;
     receipt: Record<string, any>;
     runtimeId: string;
+    programId: string;
   } | null>(null);
   const restoreParked = useRef<(() => boolean) | null>(null);
   const autoStamp = useRef<string | null>(null);
@@ -160,6 +161,11 @@ export default function BusinessScanner(props: {
       runtimeId: recovery.identity.runtimeId,
       deviceId: recovery.identity.deviceId,
     };
+    const readHeld = () => heldQrByProgram.current.get(scope.programId) ?? null;
+    const writeHeld = (held: HeldQr | null) => {
+      if (held) heldQrByProgram.current.set(scope.programId, held);
+      else heldQrByProgram.current.delete(scope.programId);
+    };
     const valid = () =>
       !disposed &&
       current.current.enabled &&
@@ -209,16 +215,34 @@ export default function BusinessScanner(props: {
                     }
                   : undefined,
               onState: (next) => {
-                if (!disposed) {
-                  setArmed(null);
-                  setState(next);
+                if (!valid()) return;
+                if (next.phase === 'SUCCESS') {
+                  const parked = parkedUndo.current;
+                  if (
+                    parked &&
+                    next.receipt &&
+                    parked.receipt.eventId !== next.receipt.eventId
+                  ) {
+                    parkedUndo.current = null;
+                  }
+                  const id = next.session?.customerUserId;
+                  const held = readHeld();
+                  if (id && held && held.customerId !== String(id)) {
+                    writeHeld({
+                      ...held,
+                      customerId: String(id),
+                      acceptAfter: Date.now() + SAME_QR_COOLDOWN_MS,
+                    });
+                  }
                 }
+                setArmed(null);
+                setState(next);
               },
             });
             commands.current = engine;
             restoreParked.current = () => {
               const parked = parkedUndo.current;
-              if (!parked) return false;
+              if (!parked || parked.programId !== scope.programId) return false;
               scope.runtimeId = parked.runtimeId;
               return engine.restoreUndo(parked.session, parked.receipt);
             };
@@ -228,7 +252,7 @@ export default function BusinessScanner(props: {
                 now: Date.now(),
                 phase: engine.state.phase,
                 canStartScan: current.current.canStartScan !== false,
-                held: heldQr.current,
+                held: readHeld(),
               });
             resetScan.current = () => {
               if (!engine.reset()) return false;
@@ -253,10 +277,15 @@ export default function BusinessScanner(props: {
               isVisible: () => document.visibilityState === 'visible',
               capture: createFrameCapture(element),
               createDecoder: makeDecoder,
+              onEmptyDecode: () => {
+                qrReference = null;
+                if (valid()) writeHeld(look(null).held);
+              },
               acceptDecode: () => {
+                if (!valid()) return false;
                 const decision = look(qrReference);
                 if (decision.action === 'ignore') {
-                  heldQr.current = decision.held;
+                  writeHeld(decision.held);
                 }
                 return decision.action === 'decode';
               },
@@ -269,7 +298,7 @@ export default function BusinessScanner(props: {
                   qrReference = null;
                   const decision = look(data);
                   if (decision.action !== 'decode') {
-                    heldQr.current = decision.held;
+                    writeHeld(decision.held);
                     capture.continueScanning();
                     return;
                   }
@@ -283,15 +312,16 @@ export default function BusinessScanner(props: {
                       session: engine.state.session,
                       receipt: engine.state.receipt,
                       runtimeId: scope.runtimeId,
+                      programId: scope.programId,
                     };
                   }
                   if (decision.reset && !resetScan.current?.()) {
                     // Keep the code held so a failed reset cannot stamp every frame.
-                    heldQr.current = decision.held;
+                    writeHeld(decision.held);
                     capture.continueScanning();
                     return;
                   }
-                  heldQr.current = decision.held;
+                  writeHeld(decision.held);
                   void engine.decode(data);
                 }
               },
@@ -399,37 +429,20 @@ export default function BusinessScanner(props: {
     props.businessId,
   ]);
   useEffect(() => {
-    if (state.phase !== 'SUCCESS') return;
-    const parked = parkedUndo.current;
-    if (
-      parked &&
-      state.receipt &&
-      parked.receipt.eventId !== state.receipt.eventId
-    ) {
-      parkedUndo.current = null;
-    }
-    const id = state.session?.customerUserId;
-    if (!id || !heldQr.current || heldQr.current.customerId === String(id)) return;
-    heldQr.current = {
-      ...heldQr.current,
-      customerId: String(id),
-      acceptAfter: Date.now() + SAME_QR_COOLDOWN_MS,
-    };
-  }, [state.phase, state.session, state.receipt]);
-  useEffect(() => {
     if (state.phase !== 'READY_FOR_ACTION' || !state.session) return;
+    const held = heldQrByProgram.current.get(current.current.programId);
     const resolvedId = state.session.customerUserId
       ? String(state.session.customerUserId)
       : null;
     if (
       sameCustomerStillProtected({
-        heldCustomerId: heldQr.current?.customerId ?? null,
+        heldCustomerId: held?.customerId ?? null,
         resolvedCustomerId: resolvedId,
         now: Date.now(),
-        acceptAfter: heldQr.current?.acceptAfter ?? 0,
+        acceptAfter: held?.acceptAfter ?? 0,
       })
     ) {
-      restoreParked.current?.();
+      if (!restoreParked.current?.()) resetScan.current?.();
       camera.current?.continueScanning();
       return;
     }
