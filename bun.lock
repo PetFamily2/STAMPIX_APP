@@ -71,6 +71,7 @@
     },
   },
   "patchedDependencies": {
+    "h3-js@4.5.0": "patches/h3-js@4.5.0.patch",
     "decode-uri-component@0.2.2": "patches/decode-uri-component@0.2.2.patch",
   },
   "overrides": {
