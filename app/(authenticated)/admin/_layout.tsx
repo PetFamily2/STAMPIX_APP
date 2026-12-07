@@ -12,7 +12,10 @@ export default function AdminLayout() {
     return <FullScreenLoading />;
   }
 
-  if (sessionContext?.isAdmin !== true) {
+  if (
+    sessionContext?.isAdmin !== true ||
+    sessionContext.user?.isActive !== true
+  ) {
     return <Redirect href="/(authenticated)/(customer)/wallet" />;
   }
 

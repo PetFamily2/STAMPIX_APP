@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useUser } from '@/contexts/UserContext';
-export const PUSH_OWNER_KEY = 'stampaix:push-owner';
+import { PUSH_OWNER_KEY } from '@/lib/web-permissions/browserPushCleanup';
+export { PUSH_OWNER_KEY };
 export default function WebPushLifecycle() {
   const { user, isLoading } = useUser();
   const actorId = user?._id;

@@ -1,8 +1,6 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  KeyboardAvoidingView,
-  Platform,
   ScrollView,
   StyleSheet,
   TextInput,
@@ -525,9 +523,8 @@ export default function BusinessBasicsScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <KeyboardAvoidingView
+      <View
         style={styles.content}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <StandaloneBackTitleHeader
           title={TEXT.title}
@@ -953,7 +950,7 @@ export default function BusinessBasicsScreen() {
             label={TEXT.continue}
           />
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </SafeAreaView>
   );
 }

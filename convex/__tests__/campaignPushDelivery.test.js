@@ -560,10 +560,11 @@ describe('campaign push delivery', () => {
       expect.objectContaining({
         campaignId: CAMPAIGN_ID,
         toUserId: CUSTOMER_ID,
-        status: 'pending',
+        status: 'skipped',
+        outcome: 'native_transport_retired',
       })
     );
-    expect(ctx.scheduled.some((task) => task.args.outboxId)).toBeTrue();
+    expect(ctx.scheduled.some((task) => task.args.outboxId)).toBeFalse();
     expect(fetchCalls).toBe(0);
   });
 
@@ -579,7 +580,7 @@ describe('campaign push delivery', () => {
     });
     expect(result.sentCount).toBe(1);
     expect(ctx.db.rows('messageLog')).toHaveLength(1);
-    expect(ctx.db.rows('pushDeliveryOutbox')[0].status).toBe('pending');
+    expect(ctx.db.rows('pushDeliveryOutbox')[0].status).toBe('skipped');
     expect(ctx.db.rows('pushDeliveryLog')).toHaveLength(0);
   });
 
@@ -657,7 +658,8 @@ describe('referral push delivery coverage', () => {
       expect.objectContaining({
         businessId: BUSINESS_ID,
         toUserId: CUSTOMER_ID,
-        status: 'pending',
+        status: 'skipped',
+        outcome: 'native_transport_retired',
       })
     );
   });

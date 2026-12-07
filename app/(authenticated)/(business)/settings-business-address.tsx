@@ -3,7 +3,6 @@ import { useMutation, useQuery } from 'convex/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Platform,
   ScrollView,
   StyleSheet,
@@ -248,9 +247,8 @@ export default function BusinessSettingsAddressScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={[]}>
-      <KeyboardAvoidingView
+      <View
         style={styles.keyboard}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
           ref={scrollViewRef}
@@ -335,7 +333,7 @@ export default function BusinessSettingsAddressScreen() {
             </>
           )}
         </ScrollView>
-      </KeyboardAvoidingView>
+      </View>
       <GuidedActionScreenOverlay
         activeBusinessId={activeBusinessId}
         routeKey="business-address"

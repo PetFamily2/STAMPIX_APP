@@ -2,7 +2,6 @@ import { useAuthActions } from '@convex-dev/auth/react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import {
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   StyleSheet,
@@ -129,9 +128,8 @@ export default function SignUpEmailScreen() {
     <SafeAreaView style={styles.container}>
       {isPreviewMode && <PreviewModeBanner onClose={() => safeBack()} />}
 
-      <KeyboardAvoidingView
+      <View
         style={styles.content}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <StandaloneBackTitleHeader
           title={TEXT.title}
@@ -209,7 +207,7 @@ export default function SignUpEmailScreen() {
             <Text style={styles.backText}>{TEXT.back}</Text>
           </Pressable>
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </SafeAreaView>
   );
 }

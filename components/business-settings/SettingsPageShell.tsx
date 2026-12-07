@@ -1,7 +1,5 @@
 import type { ReactNode, RefObject } from 'react';
 import {
-  KeyboardAvoidingView,
-  Platform,
   ScrollView,
   StyleSheet,
   View,
@@ -65,13 +63,12 @@ export function SettingsPageShell({
   return (
     <SafeAreaView style={styles.safe} edges={[]}>
       {keyboardAware ? (
-        <KeyboardAvoidingView
+        <View
           style={styles.flex}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           {content}
           {footerContent}
-        </KeyboardAvoidingView>
+        </View>
       ) : (
         <>
           {content}

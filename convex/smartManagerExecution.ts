@@ -957,7 +957,7 @@ async function finalizeRecipientPage(
       numItems: SMART_MANAGER_RECIPIENT_FINALIZATION_BATCH_SIZE,
     });
   let eligible = run.materializedEligible ?? 0;
-  let pushEligible = run.pushEligible ?? 0;
+  const pushEligible = run.pushEligible ?? 0;
   let inAppEligible = run.inAppFallbackEligible ?? 0;
   let notContactable = run.notContactable ?? 0;
   let excluded = run.materializedExcluded ?? 0;
@@ -1013,21 +1013,8 @@ async function finalizeRecipientPage(
       excluded += 1;
       continue;
     }
-    const pushToken =
-      user.marketingOptIn === true
-        ? await ctx.db
-            .query('pushTokens')
-            .withIndex('by_userId', (q) => q.eq('userId', recipient.userId))
-            .filter((q) => q.eq(q.field('isActive'), true))
-            .order('desc')
-            .first()
-        : null;
     const channel: SmartManagerResolvedChannel =
-      user.marketingOptIn !== true
-        ? 'not_contactable'
-        : pushToken
-          ? 'push'
-          : 'in_app';
+      user.marketingOptIn === true ? 'in_app' : 'not_contactable';
     const eligibilityBindingHash = buildSmartManagerEligibilityBindingHash({
       recipientKey: recipient.recipientKey,
       primaryMembershipId: String(membership._id),
@@ -1047,7 +1034,6 @@ async function finalizeRecipientPage(
       positiveIntervalCount: stampSummary.positiveIntervalCount,
       eligibilityEvaluatedAt: now,
       channel,
-      pushTokenId: pushToken?._id,
       eligibilityBindingHash,
       recipientBindingHash,
       executionState:
@@ -1056,9 +1042,7 @@ async function finalizeRecipientPage(
       updatedAt: now,
     });
     eligible += 1;
-    if (channel === 'push') {
-      pushEligible += 1;
-    } else if (channel === 'in_app') {
+    if (channel === 'in_app') {
       inAppEligible += 1;
     } else {
       notContactable += 1;

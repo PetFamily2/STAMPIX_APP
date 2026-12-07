@@ -989,13 +989,13 @@ describe('Smart Manager Pass A materialization', () => {
     expect(run.recipientSetHash).toBeUndefined();
   });
 
-  test('22 a reachable customer gets one push intent token reference', async () => {
+  test('22 a legacy native token never changes a browser inbox intent', async () => {
     const fixture = makeCtx({ push: true });
     await approve(fixture);
     await drainWorkers(fixture);
     const recipient = fixture.db.rows('campaignRunRecipients')[0];
-    expect(recipient.channel).toBe('push');
-    expect(recipient.pushTokenId).toBe('push_1');
+    expect(recipient.channel).toBe('in_app');
+    expect(recipient.pushTokenId).toBeUndefined();
     expect(recipient).not.toHaveProperty('token');
   });
 
@@ -1116,29 +1116,29 @@ describe('Smart Manager Pass A hash and finalization', () => {
 
   test('41 a real resolved-channel change changes the final recipient hash', async () => {
     const inAppFixture = makeCtx();
-    const pushFixture = makeCtx({ push: true });
+    const optedOutFixture = makeCtx({ marketingOptIn: false });
     const inAppApproved = await withFixedNow(NOW, () => approve(inAppFixture));
-    const pushApproved = await withFixedNow(NOW, () => approve(pushFixture));
+    const optedOutApproved = await withFixedNow(NOW, () => approve(optedOutFixture));
     await withFixedNow(NOW, () => runNextWorker(inAppFixture));
-    await withFixedNow(NOW, () => runNextWorker(pushFixture));
+    await withFixedNow(NOW, () => runNextWorker(optedOutFixture));
     await withFixedNow(NOW + 1_000, () => runNextWorker(inAppFixture));
-    await withFixedNow(NOW + 1_000, () => runNextWorker(pushFixture));
+    await withFixedNow(NOW + 1_000, () => runNextWorker(optedOutFixture));
     await withFixedNow(NOW + 2_000, () => runNextWorker(inAppFixture));
-    await withFixedNow(NOW + 2_000, () => runNextWorker(pushFixture));
+    await withFixedNow(NOW + 2_000, () => runNextWorker(optedOutFixture));
 
     const inAppRun = inAppFixture.db.tables.campaignRuns.get(
       inAppApproved.campaignRunId
     );
-    const pushRun = pushFixture.db.tables.campaignRuns.get(
-      pushApproved.campaignRunId
+    const optedOutRun = optedOutFixture.db.tables.campaignRuns.get(
+      optedOutApproved.campaignRunId
     );
     expect(inAppFixture.db.rows('campaignRunRecipients')[0].channel).toBe(
       'in_app'
     );
-    expect(pushFixture.db.rows('campaignRunRecipients')[0].channel).toBe(
-      'push'
+    expect(optedOutFixture.db.rows('campaignRunRecipients')[0].channel).toBe(
+      'not_contactable'
     );
-    expect(inAppRun.recipientSetHash).not.toBe(pushRun.recipientSetHash);
+    expect(inAppRun.recipientSetHash).not.toBe(optedOutRun.recipientSetHash);
   });
 
   test('29 a run cannot be ready after only the source scan', async () => {

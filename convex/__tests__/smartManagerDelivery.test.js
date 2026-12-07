@@ -11,11 +11,9 @@ import {
   sanitizeSmartManagerProviderTicketId,
 } from '../lib/smartManagerDelivery';
 import { buildPreparedActionCopyContentHash } from '../lib/smartManagerPreparedActions';
-import { sendExpoPushMessages } from '../pushNotifications';
 import {
   claimSmartManagerDeliveryBatchInternal,
   finalizeSmartManagerDeliveryBatchInternal,
-  sendSmartManagerPushBatch,
   startSmartManagerDeliveryInternal,
   sweepSmartManagerDeliveriesInternal,
 } from '../smartManagerDelivery';
@@ -342,6 +340,42 @@ async function claim(fixture) {
   });
 }
 
+// Recreate an existing pre-retirement lease, without invoking a removed
+// provider transport or changing the behavior of the new claim path.
+async function seedHistoricalDispatch(fixture) {
+  const run = await fixture.db.get(fixture.run._id);
+  const recipients = [];
+  for (const initial of fixture.recipients.filter((item) => item.channel === 'push').slice(0, SMART_MANAGER_DELIVERY_BATCH_SIZE)) {
+    const recipient = await fixture.db.get(initial._id);
+    const leaseGeneration = (recipient.leaseGeneration ?? 0) + 1;
+    const attemptCount = (recipient.attemptCount ?? 0) + 1;
+    const attemptId = buildSmartManagerDeliveryAttemptId({
+      campaignRunId: run._id,
+      recipientKey: recipient.recipientKey,
+      deliveryGeneration: run.deliveryGeneration,
+      attemptNumber: attemptCount,
+      leaseGeneration,
+    });
+    const leaseToken = buildSmartManagerDeliveryLeaseToken({ attemptId, claimedAt: Date.now() });
+    await fixture.db.patch(recipient._id, {
+      executionState: 'dispatching',
+      attemptCount,
+      attemptId,
+      leaseToken,
+      leaseGeneration,
+      leaseExpiresAt: Date.now() + 120000,
+    });
+    recipients.push({
+      recipientId: recipient._id,
+      pushTokenId: `token_${recipient._id.split('_').at(-1)}`,
+      attemptId,
+      leaseToken,
+      leaseGeneration,
+    });
+  }
+  return { status: 'claimed', recipients };
+}
+
 async function finalize(fixture, claimed, result) {
   const run = await fixture.db.get(fixture.run._id);
   return await finalizeSmartManagerDeliveryBatchInternal._handler(fixture.ctx, {
@@ -627,12 +661,23 @@ describe('Smart Manager in-app execution', () => {
 });
 
 describe('Smart Manager push execution and fallback', () => {
-  test('23 push token is resolved at claim time', async () => {
+  test('23 approved historical push uses one durable browser inbox fallback without a send', async () => {
     const fixture = makeFixture(['push']);
+    let requestCount = 0;
+    globalThis.fetch = async () => { requestCount++; throw new Error('network must not be used'); };
     await start(fixture);
-    const result = await claim(fixture);
-    expect(result.status).toBe('claimed');
-    expect(result.recipients[0].token).toContain('token-secret');
+    expect((await claim(fixture)).status).toBe('complete');
+    await claim(fixture);
+    expect(fixture.db.rows('messageLog')).toHaveLength(1);
+    expect(requestCount).toBe(0);
+    expect(await fixture.db.get('recipient_1')).toMatchObject({
+      executionState: 'in_app_available',
+      fallbackReason: 'PUSH_TOKEN_MISSING',
+      provider: undefined,
+    });
+    expect(await fixture.db.get('run_1')).toMatchObject({
+      deliveryCounters: { pushAcceptedCount: 0, inAppAvailableCount: 1 },
+    });
   });
 
   test('24 token secret is not persisted on run or audit', async () => {
@@ -650,7 +695,7 @@ describe('Smart Manager push execution and fallback', () => {
   test('25 provider acceptance becomes push_accepted', async () => {
     const fixture = makeFixture(['push']);
     await start(fixture);
-    const claimed = await claim(fixture);
+    const claimed = await seedHistoricalDispatch(fixture);
     await finalize(fixture, claimed, {
       status: 'accepted',
       providerTicketId: 'ticket_1',
@@ -663,7 +708,7 @@ describe('Smart Manager push execution and fallback', () => {
   test('26 provider acceptance does not increment deliveredCount', async () => {
     const fixture = makeFixture(['push']);
     await start(fixture);
-    const claimed = await claim(fixture);
+    const claimed = await seedHistoricalDispatch(fixture);
     await finalize(fixture, claimed, { status: 'accepted' });
     expect((await fixture.db.get('run_1')).deliveredCount).toBe(0);
   });
@@ -671,7 +716,7 @@ describe('Smart Manager push execution and fallback', () => {
   test('27 permanent invalid token is deactivated', async () => {
     const fixture = makeFixture(['push']);
     await start(fixture);
-    const claimed = await claim(fixture);
+    const claimed = await seedHistoricalDispatch(fixture);
     await finalize(fixture, claimed, {
       status: 'permanent_token_failure',
       code: 'PUSH_TOKEN_INVALID',
@@ -682,7 +727,7 @@ describe('Smart Manager push execution and fallback', () => {
   test('28 permanent invalid token creates fallback once', async () => {
     const fixture = makeFixture(['push']);
     await start(fixture);
-    const claimed = await claim(fixture);
+    const claimed = await seedHistoricalDispatch(fixture);
     await finalize(fixture, claimed, {
       status: 'permanent_token_failure',
       code: 'PUSH_TOKEN_INVALID',
@@ -707,7 +752,7 @@ describe('Smart Manager push execution and fallback', () => {
   test('30 first transient failure schedules retry without fallback', async () => {
     const fixture = makeFixture(['push']);
     await start(fixture);
-    const claimed = await claim(fixture);
+    const claimed = await seedHistoricalDispatch(fixture);
     await finalize(fixture, claimed, {
       status: 'transient_failure',
       code: 'PUSH_PROVIDER_TRANSIENT',
@@ -724,7 +769,7 @@ describe('Smart Manager push execution and fallback', () => {
     await fixture.db.patch('recipient_1', {
       attemptCount: SMART_MANAGER_MAX_PUSH_ATTEMPTS - 1,
     });
-    const claimed = await claim(fixture);
+    const claimed = await seedHistoricalDispatch(fixture);
     await finalize(fixture, claimed, {
       status: 'transient_failure',
       code: 'PUSH_PROVIDER_TRANSIENT',
@@ -738,7 +783,7 @@ describe('Smart Manager push execution and fallback', () => {
   test('32 provider result cannot mutate approved content', async () => {
     const fixture = makeFixture(['push']);
     await start(fixture);
-    const claimed = await claim(fixture);
+    const claimed = await seedHistoricalDispatch(fixture);
     await finalize(fixture, claimed, {
       status: 'accepted',
       providerTicketId: 'safe_id',
@@ -753,14 +798,14 @@ describe('Smart Manager leases, retries, and finalization', () => {
   test('33 duplicate worker cannot claim dispatching recipient', async () => {
     const fixture = makeFixture(['push']);
     await start(fixture);
-    expect((await claim(fixture)).status).toBe('claimed');
+    await seedHistoricalDispatch(fixture);
     expect((await claim(fixture)).status).toBe('waiting');
   });
 
   test('34 stale lease cannot finalize a newer attempt', async () => {
     const fixture = makeFixture(['push']);
     await start(fixture);
-    const claimed = await claim(fixture);
+    const claimed = await seedHistoricalDispatch(fixture);
     await fixture.db.patch('recipient_1', {
       leaseGeneration: 99,
       leaseToken: 'newer',
@@ -774,7 +819,7 @@ describe('Smart Manager leases, retries, and finalization', () => {
   test('35 expired dispatch lease recovers as ambiguous fallback', async () => {
     const fixture = makeFixture(['push']);
     await start(fixture);
-    await claim(fixture);
+    await seedHistoricalDispatch(fixture);
     await fixture.db.patch('recipient_1', { leaseExpiresAt: 0 });
     await claim(fixture);
     expect(await fixture.db.get('recipient_1')).toMatchObject({
@@ -784,10 +829,24 @@ describe('Smart Manager leases, retries, and finalization', () => {
     });
   });
 
+  test('expired historical dispatch rechecks consent before inbox fallback', async () => {
+    const fixture = makeFixture(['push']);
+    await start(fixture);
+    await seedHistoricalDispatch(fixture);
+    await fixture.db.patch('recipient_1', { leaseExpiresAt: 0 });
+    await fixture.db.patch('customer_1', { marketingOptIn: false });
+    await claim(fixture);
+    expect(fixture.db.rows('messageLog')).toHaveLength(0);
+    expect(await fixture.db.get('recipient_1')).toMatchObject({
+      executionState: 'failed_terminal',
+      lastFailureCode: 'RECIPIENT_ACCOUNT_UNAVAILABLE',
+    });
+  });
+
   test('invalidated run generation makes an in-flight finalizer stale', async () => {
     const fixture = makeFixture(['push']);
     await start(fixture);
-    const claimed = await claim(fixture);
+    const claimed = await seedHistoricalDispatch(fixture);
     await fixture.db.patch('run_1', {
       executionState: 'invalidated',
       deliveryGeneration: 2,
@@ -838,14 +897,14 @@ describe('Smart Manager leases, retries, and finalization', () => {
   test('39 worker claims are clamped to twenty-five', async () => {
     const fixture = makeFixture(Array.from({ length: 30 }, () => 'push'));
     await start(fixture);
-    const result = await claim(fixture);
-    expect(result.recipients).toHaveLength(SMART_MANAGER_DELIVERY_BATCH_SIZE);
+    await claim(fixture);
+    expect(fixture.db.rows('messageLog')).toHaveLength(SMART_MANAGER_DELIVERY_BATCH_SIZE);
   });
 
   test('40 partial batch leaves run resumable', async () => {
     const fixture = makeFixture(Array.from({ length: 30 }, () => 'push'));
     await start(fixture);
-    const claimed = await claim(fixture);
+    const claimed = await seedHistoricalDispatch(fixture);
     await finalize(fixture, claimed, { status: 'accepted' });
     expect((await fixture.db.get('run_1')).executionState).toBe('delivering');
     expect((await fixture.db.get('run_1')).deliveryCounters.pendingCount).toBe(
@@ -866,8 +925,9 @@ describe('Smart Manager leases, retries, and finalization', () => {
   test('42 mixed successful channels reconcile separate counters', async () => {
     const fixture = makeFixture(['push', 'in_app', 'not_contactable']);
     await start(fixture);
-    const claimed = await claim(fixture);
+    const claimed = await seedHistoricalDispatch(fixture);
     await finalize(fixture, claimed, { status: 'accepted' });
+    await claim(fixture);
     expect((await fixture.db.get('run_1')).deliveryCounters).toMatchObject({
       pushAcceptedCount: 1,
       inAppAvailableCount: 1,
@@ -889,6 +949,7 @@ describe('Smart Manager leases, retries, and finalization', () => {
   test('44 sentAt is absent until accepted or available evidence exists', async () => {
     const fixture = makeFixture(['push']);
     await start(fixture);
+    await seedHistoricalDispatch(fixture);
     await claim(fixture);
     expect((await fixture.db.get('run_1')).sentAt).toBeUndefined();
   });
@@ -896,7 +957,7 @@ describe('Smart Manager leases, retries, and finalization', () => {
   test('45 sentAt appears after provider acceptance without claiming full delivery', async () => {
     const fixture = makeFixture(['push']);
     await start(fixture);
-    const claimed = await claim(fixture);
+    const claimed = await seedHistoricalDispatch(fixture);
     await finalize(fixture, claimed, { status: 'accepted' });
     const run = await fixture.db.get('run_1');
     expect(Number.isFinite(run.sentAt)).toBe(true);
@@ -937,7 +998,7 @@ describe('Smart Manager execution evidence timestamps', () => {
   test('first acceptance sets sentAt and lastDeliveryAt to evidence time', async () => {
     const fixture = makeFixture(['push']);
     await start(fixture);
-    const claimed = await claim(fixture);
+    const claimed = await seedHistoricalDispatch(fixture);
     const evidenceAt = Date.now() + 1_000;
     await withFixedNow(evidenceAt, async () => {
       await finalize(fixture, claimed, { status: 'accepted' });
@@ -951,7 +1012,7 @@ describe('Smart Manager execution evidence timestamps', () => {
   test('reconciliation without new evidence does not move lastDeliveryAt', async () => {
     const fixture = makeFixture(['push', 'push']);
     await start(fixture);
-    const claimed = await claim(fixture);
+    const claimed = await seedHistoricalDispatch(fixture);
     const generation = (await fixture.db.get('run_1')).deliveryGeneration;
     const firstEvidenceAt = Date.now() + 1_000;
     await withFixedNow(firstEvidenceAt, async () => {
@@ -970,7 +1031,7 @@ describe('Smart Manager execution evidence timestamps', () => {
   test('later actual execution evidence advances lastDeliveryAt', async () => {
     const fixture = makeFixture(['push', 'push']);
     await start(fixture);
-    const claimed = await claim(fixture);
+    const claimed = await seedHistoricalDispatch(fixture);
     const generation = (await fixture.db.get('run_1')).deliveryGeneration;
     const firstEvidenceAt = Date.now() + 1_000;
     const secondEvidenceAt = firstEvidenceAt + 1_000;
@@ -993,7 +1054,7 @@ describe('Smart Manager execution evidence timestamps', () => {
   test('retry and lease activity do not create delivery timestamps', async () => {
     const fixture = makeFixture(['push']);
     await start(fixture);
-    const claimed = await claim(fixture);
+    const claimed = await seedHistoricalDispatch(fixture);
     await finalize(fixture, claimed, {
       status: 'transient_failure',
       code: 'PUSH_PROVIDER_TRANSIENT',
@@ -1122,7 +1183,7 @@ describe('Smart Manager post-call authority races', () => {
   test('accepted evidence survives subscription revocation', async () => {
     const fixture = makeFixture(['push']);
     await start(fixture);
-    const claimed = await claim(fixture);
+    const claimed = await seedHistoricalDispatch(fixture);
     await fixture.db.patch('business_1', {
       subscriptionPlan: 'pro',
       subscriptionStatus: 'inactive',
@@ -1148,7 +1209,7 @@ describe('Smart Manager post-call authority races', () => {
   test('accepted evidence survives business closure before finalize', async () => {
     const fixture = makeFixture(['push']);
     await start(fixture);
-    const claimed = await claim(fixture);
+    const claimed = await seedHistoricalDispatch(fixture);
     await fixture.db.patch('business_1', { isActive: false });
     fixture.scheduled.length = 0;
 
@@ -1167,7 +1228,7 @@ describe('Smart Manager post-call authority races', () => {
   test('failed result after revocation creates no retry or fallback', async () => {
     const fixture = makeFixture(['push']);
     await start(fixture);
-    const claimed = await claim(fixture);
+    const claimed = await seedHistoricalDispatch(fixture);
     await fixture.db.patch('business_1', { isActive: false });
     fixture.scheduled.length = 0;
 
@@ -1190,7 +1251,7 @@ describe('Smart Manager post-call authority races', () => {
   test('deleted recipient remains absent when stale finalizer returns', async () => {
     const fixture = makeFixture(['push']);
     await start(fixture);
-    const claimed = await claim(fixture);
+    const claimed = await seedHistoricalDispatch(fixture);
     const claimedGeneration = (await fixture.db.get('run_1'))
       .deliveryGeneration;
     await fixture.db.delete('recipient_1');
@@ -1268,162 +1329,7 @@ describe('Smart Manager provider boundary and closed semantics', () => {
     expect(isSmartManagerRecipientTerminal('push_accepted')).toBe(true);
   });
 
-  test('53 provider batch preserves exact approved content', async () => {
-    let payload = null;
-    globalThis.fetch = async (_url, init) => {
-      payload = JSON.parse(init.body);
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({ data: [{ status: 'ok', id: 'ticket_1' }] }),
-      };
-    };
-    const fixture = makeFixture(['push']);
-    await start(fixture);
-    const claimed = await claim(fixture);
-    await sendSmartManagerPushBatch(claimed.recipients);
-    expect(payload[0].title).toBe(fixture.copy.title);
-    expect(payload[0].body).toBe(fixture.copy.body);
-  });
-
-  test('54 ambiguous transport failure uses conservative result', async () => {
-    globalThis.fetch = async () => {
-      throw new Error('raw network secret must not persist');
-    };
-    const fixture = makeFixture(['push']);
-    await start(fixture);
-    const claimed = await claim(fixture);
-    const results = await sendSmartManagerPushBatch(claimed.recipients);
-    expect(results).toEqual([
-      { status: 'ambiguous_failure', code: 'PUSH_OUTCOME_AMBIGUOUS' },
-    ]);
-    await finalize(fixture, claimed, results[0]);
-    expect(await fixture.db.get('recipient_1')).toMatchObject({
-      executionState: 'in_app_available',
-      fallbackReason: 'PUSH_OUTCOME_AMBIGUOUS',
-      nextAttemptAt: undefined,
-    });
-    expect(fixture.db.rows('messageLog')).toHaveLength(1);
-  });
-
-  test('fetch ambiguity falls back once without a push retry state', async () => {
-    globalThis.fetch = async () => {
-      throw new Error('request outcome unknown');
-    };
-    const fixture = makeFixture(['push']);
-    await start(fixture);
-    const claimed = await claim(fixture);
-    const results = await sendSmartManagerPushBatch(claimed.recipients);
-    await finalize(fixture, claimed, results[0]);
-
-    expect(await fixture.db.get('recipient_1')).toMatchObject({
-      executionState: 'in_app_available',
-      fallbackReason: 'PUSH_OUTCOME_AMBIGUOUS',
-      providerStatus: 'ambiguous',
-      nextAttemptAt: undefined,
-    });
-    expect(fixture.db.rows('messageLog')).toHaveLength(1);
-  });
-
-  test('HTTP 503 remains bounded retryable', async () => {
-    globalThis.fetch = async () => ({
-      ok: false,
-      status: 503,
-      json: async () => null,
-    });
-    const fixture = makeFixture(['push']);
-    await start(fixture);
-    const claimed = await claim(fixture);
-    expect(await sendSmartManagerPushBatch(claimed.recipients)).toEqual([
-      { status: 'transient_failure', code: 'PUSH_PROVIDER_TRANSIENT' },
-    ]);
-  });
-
-  test('HTTP 429 remains bounded retryable', async () => {
-    globalThis.fetch = async () => ({
-      ok: false,
-      status: 429,
-      json: async () => null,
-    });
-    const fixture = makeFixture(['push']);
-    await start(fixture);
-    const claimed = await claim(fixture);
-    expect(await sendSmartManagerPushBatch(claimed.recipients)).toEqual([
-      { status: 'transient_failure', code: 'PUSH_PROVIDER_TRANSIENT' },
-    ]);
-  });
-
-  test('definite HTTP 400 rejection is not blindly retried', async () => {
-    globalThis.fetch = async () => ({
-      ok: false,
-      status: 400,
-      json: async () => null,
-    });
-    const fixture = makeFixture(['push']);
-    await start(fixture);
-    const claimed = await claim(fixture);
-    expect(await sendSmartManagerPushBatch(claimed.recipients)).toEqual([
-      { status: 'permanent_failure', code: 'PUSH_PROVIDER_REJECTED' },
-    ]);
-  });
-
-  test('missing per-recipient ticket is ambiguous and never retryable', async () => {
-    globalThis.fetch = async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({ data: [] }),
-    });
-    const fixture = makeFixture(['push']);
-    await start(fixture);
-    const claimed = await claim(fixture);
-    const results = await sendSmartManagerPushBatch(claimed.recipients);
-    expect(results).toEqual([
-      { status: 'ambiguous_failure', code: 'PUSH_OUTCOME_AMBIGUOUS' },
-    ]);
-    await finalize(fixture, claimed, results[0]);
-    expect(await fixture.db.get('recipient_1')).toMatchObject({
-      executionState: 'in_app_available',
-      fallbackReason: 'PUSH_OUTCOME_AMBIGUOUS',
-      nextAttemptAt: undefined,
-    });
-    expect(fixture.db.rows('messageLog')).toHaveLength(1);
-  });
-
-  test('malformed successful response is ambiguous', async () => {
-    globalThis.fetch = async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({ unexpected: true }),
-    });
-    const fixture = makeFixture(['push']);
-    await start(fixture);
-    const claimed = await claim(fixture);
-    expect(await sendSmartManagerPushBatch(claimed.recipients)).toEqual([
-      { status: 'ambiguous_failure', code: 'PUSH_OUTCOME_AMBIGUOUS' },
-    ]);
-  });
-
-  test('legacy Expo transport result fields remain available', async () => {
-    globalThis.fetch = async () => ({
-      ok: false,
-      status: 503,
-      json: async () => null,
-    });
-    const result = await sendExpoPushMessages([
-      {
-        to: 'ExponentPushToken[legacy]',
-        title: 'Title',
-        body: 'Body',
-        sound: 'default',
-        channelId: 'default',
-      },
-    ]);
-    expect(result.ok).toBe(false);
-    expect(result.errorMessage).toBe('expo_push_http_503');
-    expect(result.failureKind).toBe('http_rejected');
-  });
 });
-
 
 test('Smart Manager rechecks other campaign contact at dispatch time', async () => {
   const fixture = makeFixture(['push']);

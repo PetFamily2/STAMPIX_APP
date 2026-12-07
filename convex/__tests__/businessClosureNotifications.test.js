@@ -518,7 +518,8 @@ describe('business closure notification fan-out', () => {
     expect(tables.pushDeliveryOutbox).toContainEqual(
       expect.objectContaining({
         toUserId: CUSTOMER_ID,
-        status: 'pending',
+        status: 'skipped',
+        outcome: 'native_transport_retired',
       })
     );
     expect(tables.pushDeliveryLog).toHaveLength(0);

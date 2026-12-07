@@ -694,7 +694,7 @@ describe('business referral deleted-business compatibility', () => {
     const now = Date.now();
     const tables = baseTables();
     tables.users = tables.users.map((user) =>
-      user._id === 'u_owner' ? { ...user, isAdmin: true } : user
+      user._id === 'u_owner' ? { ...user, isAdmin: true, isActive: true } : user
     );
     tables.businessReferrals.push({
       _id: 'b2b_admin_deleted',
@@ -776,7 +776,7 @@ describe('referral lists tolerate deleted users', () => {
       })
     ).rejects.toThrow('NOT_AUTHORIZED');
     tables.users = tables.users.map((user) =>
-      user._id === 'u_owner' ? { ...user, isAdmin: true } : user
+      user._id === 'u_owner' ? { ...user, isAdmin: true, isActive: true } : user
     );
     const admin = buildCtx(tables);
     const rows = await adminListReferralAuditLog._handler(admin, {
@@ -943,7 +943,7 @@ describe('referral lists tolerate deleted users', () => {
 test('paged admin search preserves sparse substring matches across all five record types', async () => {
   const tables = baseTables();
   tables.users = tables.users.map((u) =>
-    u._id === 'u_owner' ? { ...u, isAdmin: true } : u
+    u._id === 'u_owner' ? { ...u, isAdmin: true, isActive: true } : u
   );
   const pairs = [
     ['customerReferralLink', 'customerReferralLinks'],
@@ -998,7 +998,7 @@ test('paged admin search preserves sparse substring matches across all five reco
 test('legacy admin search returns only proven complete answers', async () => {
   const tables = baseTables();
   tables.users = tables.users.map((user) =>
-    user._id === 'u_owner' ? { ...user, isAdmin: true } : user
+    user._id === 'u_owner' ? { ...user, isAdmin: true, isActive: true } : user
   );
   tables.customerReferralLinks = Array.from({ length: 205 }, (_, i) => ({
     _id: 'link_' + i,
@@ -1186,7 +1186,7 @@ test('paged audit keeps admin authorization, chronological order and sparse matc
     })
   ).rejects.toThrow('NOT_AUTHORIZED');
   tables.users = tables.users.map((u) =>
-    u._id === 'u_owner' ? { ...u, isAdmin: true } : u
+    u._id === 'u_owner' ? { ...u, isAdmin: true, isActive: true } : u
   );
   const ctx = buildCtx(tables);
   let cursor = null,
@@ -1241,7 +1241,7 @@ test('admin audit pages use target and timestamp indexes for scoped search', asy
   const tables = baseTables();
   const now = Date.now();
   tables.users = tables.users.map((u) =>
-    u._id === 'u_owner' ? { ...u, isAdmin: true } : u
+    u._id === 'u_owner' ? { ...u, isAdmin: true, isActive: true } : u
   );
   tables.referralAdminAuditLog = Array.from({ length: 90 }, (_, i) => ({
     _id: `unrelated_${i}`,
@@ -1288,7 +1288,7 @@ test('legacy admin audit API preserves complete top-N results with bounded index
   const tables = baseTables();
   const now = Date.now();
   tables.users = tables.users.map((u) =>
-    u._id === 'u_owner' ? { ...u, isAdmin: true } : u
+    u._id === 'u_owner' ? { ...u, isAdmin: true, isActive: true } : u
   );
   tables.referralAdminAuditLog = Array.from({ length: 210 }, (_, i) => ({
     _id: `audit_${i}`,
@@ -1337,7 +1337,7 @@ test('legacy admin audit API preserves complete top-N results with bounded index
 test('paged admin searches return matching records newest first across pages', async () => {
   const tables = baseTables();
   tables.users = tables.users.map((u) =>
-    u._id === 'u_owner' ? { ...u, isAdmin: true } : u
+    u._id === 'u_owner' ? { ...u, isAdmin: true, isActive: true } : u
   );
   const pairs = [
     ['customerReferralLink', 'customerReferralLinks'],

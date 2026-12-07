@@ -5,7 +5,6 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Platform,
   ScrollView,
   Text,
@@ -805,11 +804,9 @@ export default function ProgramDetailsScreen() {
 
   return (
     <SafeAreaView className={webClassName('flex-1 bg-[#E9F0FF]')} edges={[]}>
-      <KeyboardAvoidingView
+      <View
         style={{ flex: 1 }}
         className="flex-1"
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={0}
       >
         <ScrollView
           ref={guideScrollRef}
@@ -1447,7 +1444,7 @@ export default function ProgramDetailsScreen() {
             </TouchableOpacity>
           </EditorStickyFooter>
         </View>
-      </KeyboardAvoidingView>
+      </View>
       <GuidedActionScreenOverlay
         activeBusinessId={activeBusinessId}
         routeKey="program-detail"

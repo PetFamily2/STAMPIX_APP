@@ -28,7 +28,10 @@ function WebAdminGate() {
     return <Redirect href={resolveBusinessSignedOutHref('web')} />;
   }
 
-  if (sessionContext?.isAdmin !== true) {
+  if (
+    sessionContext?.isAdmin !== true ||
+    sessionContext.user?.isActive !== true
+  ) {
     return <Redirect href="/business" />;
   }
 

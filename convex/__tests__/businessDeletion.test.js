@@ -1187,7 +1187,7 @@ describe('bounded recipients and ephemeral push state', () => {
     });
   });
 
-  test('one claimed attempt creates no business log and stale claims no-op', async () => {
+  test('an old unclaimed native task is skipped, retaining token and personal data', async () => {
     const now = Date.now();
     const ctx = buildCtx({
       businessDeletionJobs: [
@@ -1234,30 +1234,23 @@ describe('bounded recipients and ephemeral push state', () => {
         recipientId: 'recipient_push',
       }
     );
-    expect(claim.claimed).toBe(true);
-    expect(claim.tokens).toHaveLength(2);
-    expect(
-      (
-        await claimPermanentDeletionPushAttemptInternal._handler(ctx, {
-          recipientId: 'recipient_push',
-        })
-      ).claimed
-    ).toBe(false);
-    await finalizePermanentDeletionPushAttemptInternal._handler(ctx, {
-      recipientId: 'recipient_push',
-      status: 'failed',
-      failureDetail: 'DeviceNotRegistered',
-      deviceNotRegisteredTokenIds: ['token_1'],
+    expect(claim.claimed).toBe(false);
+    expect(ctx.db.rows('businessDeletionRecipients')[0]).toMatchObject({
+      pushStatus: 'skipped',
+      failureDetail: 'browser_deletion_warning_unavailable',
     });
-    expect(ctx.db.rows('pushTokens')[0].isActive).toBe(false);
+    expect(ctx.db.rows('pushTokens')[0].isActive).toBe(true);
+    const finalize = await finalizePermanentDeletionPushAttemptInternal._handler(ctx, {
+      recipientId: 'recipient_push',
+      status: 'sent',
+      deviceNotRegisteredTokenIds: [],
+    });
+    expect(finalize.status).toBe('stale');
     expect(ctx.db.rows('messageLog')).toHaveLength(0);
     expect(ctx.db.rows('pushDeliveryLog')).toHaveLength(0);
   });
 
-  test.each([
-    'timeout',
-    'short ticket list',
-  ])('uncertain deletion push (%s) is terminal and never creates persistent logs', async (scenario) => {
+  test('scheduled native notification does not send or claim Web delivery, job still advances', async () => {
     const now = Date.now();
     const ctx = buildCtx({
       businessDeletionJobs: [
@@ -1296,8 +1289,7 @@ describe('bounded recipients and ephemeral push state', () => {
     let fetchCalls = 0;
     globalThis.fetch = async () => {
       fetchCalls += 1;
-      if (scenario === 'timeout') throw new Error('provider unavailable');
-      return Response.json({ data: [] });
+      throw new Error('no external delivery expected');
     };
     const actionCtx = {
       runMutation: async (_reference, args) => {
@@ -1318,7 +1310,7 @@ describe('bounded recipients and ephemeral push state', () => {
         actionCtx,
         { recipientId: 'recipient_push_failure' }
       );
-      expect(result.status).toBe('unknown');
+      expect(result.status).toBe('stale_or_skipped');
       expect(
         await deliverPermanentDeletionPushInternal._handler(actionCtx, {
           recipientId: 'recipient_push_failure',
@@ -1327,10 +1319,8 @@ describe('bounded recipients and ephemeral push state', () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
-    expect(fetchCalls).toBe(1);
-    expect(ctx.db.rows('businessDeletionRecipients')[0].pushStatus).toBe(
-      'unknown'
-    );
+    expect(fetchCalls).toBe(0);
+    expect(ctx.db.rows('businessDeletionRecipients')[0].pushStatus).toBe('skipped');
     expect(ctx.db.rows('messageLog')).toHaveLength(0);
     expect(ctx.db.rows('pushDeliveryLog')).toHaveLength(0);
     await processBusinessDeletionBatchInternal._handler(ctx, {

@@ -5,7 +5,6 @@ import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Platform,
   StyleSheet,
   TextInput,
@@ -365,9 +364,8 @@ export default function NameCaptureScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <KeyboardAvoidingView
+      <View
         style={styles.content}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <StandaloneBackTitleHeader
           title={TEXT.title}
@@ -428,7 +426,7 @@ export default function NameCaptureScreen() {
             label={isSubmitting ? TEXT.saving : TEXT.continue}
           />
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </SafeAreaView>
   );
 }

@@ -4,7 +4,6 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Platform,
   ScrollView,
   Text,
@@ -139,9 +138,8 @@ export default function NewLoyaltyCardScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-[#E9F0FF]" edges={[]}>
-      <KeyboardAvoidingView
+      <View
         className="flex-1"
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <ScrollView
           stickyHeaderIndices={[0]}
@@ -296,7 +294,7 @@ export default function NewLoyaltyCardScreen() {
             )}
           </TouchableOpacity>
         </EditorStickyFooter>
-      </KeyboardAvoidingView>
+      </View>
     </SafeAreaView>
   );
 }

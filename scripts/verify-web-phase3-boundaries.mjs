@@ -41,27 +41,37 @@ for (const file of [
   const approvedWebOnlyAppConfig = file === 'app.json' &&
     createHash('sha256').update(current.toString('utf8').replace(/\r\n/g, '\n')).digest('hex') ===
       '8d778e9259d818664f1b54de769d0aad636fe4013b555e8fc3c5f6bee96cb62b';
+  const reviewedActiveAdminGuard = file === 'convex/referrals.ts' &&
+    createHash('sha256').update(current.toString('utf8').replace(/\r\n/g, '\n')).digest('hex') ===
+      '839574f828e94f3a40353e96858900933368837676919dbae0103924e6e54389';
   if (
     !before.equals(current) &&
     !approvedAdaptiveWinback &&
     !approvedStoreClientRemoval &&
-    !approvedWebOnlyAppConfig
+    !approvedWebOnlyAppConfig &&
+    !reviewedActiveAdminGuard
   ) {
     throw new Error(`Protected camera/billing/backend source changed: ${file}`);
   }
 }
-// Freeze the already approved RC Native maps/location/push implementation as well.
-for (const file of [
-  'components/customer/DiscoveryMap.tsx',
-  'hooks/useCurrentLocation.ts',
-  'contexts/PushNotificationsContext.tsx',
-]) {
+// Keep the frozen location logic. The retired native map and Expo push
+// provider must remain absent; browser map and Web Push are independent.
+for (const file of ['hooks/useCurrentLocation.ts']) {
   const approved = execFileSync('git', [
     'show',
-    `c8c59939b2c6fb253290251d370c4b1dfa67b8da:${file}`,
+    'c8c59939b2c6fb253290251d370c4b1dfa67b8da:' + file,
   ]);
   if (!approved.equals(readFileSync(file)))
-    throw new Error(`Protected Native maps/location/push changed: ${file}`);
+    throw new Error('Protected location logic changed: ' + file);
+}
+if (
+  readFileSync('components/customer/DiscoveryMap.tsx', 'utf8') !==
+    "export { DiscoveryMap } from './DiscoveryMap.web';\n" ||
+  execFileSync('git', ['ls-files', 'contexts/PushNotificationsContext.tsx'], {
+    encoding: 'utf8',
+  }).trim()
+) {
+  throw new Error('Retired native map and push paths must not return');
 }
 // Preserve existing table fields and indexes. The 2026-10-28 full Web launch
 // adds exactly two public-discovery read indexes; no field or data migration.

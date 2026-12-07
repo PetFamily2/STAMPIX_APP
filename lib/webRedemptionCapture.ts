@@ -1,4 +1,4 @@
-/** Web DOM adapter. Native retains react-native-view-shot and its native capture path. */
+/** Capture the live Web artboard with the browser canvas adapter. */
 export async function captureRedemptionArtboard(
   element: unknown
 ): Promise<string> {

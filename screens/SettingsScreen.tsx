@@ -3,20 +3,11 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
 import { useMutation } from 'convex/react';
-import {
-  router,
-  useFocusEffect,
-  useLocalSearchParams,
-  useSegments,
-} from 'expo-router';
-import * as SecureStore from 'expo-secure-store';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { router, useLocalSearchParams, useSegments } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  AppState,
-  Linking,
   Modal,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -44,7 +35,6 @@ import {
 import WebPushSettings from '@/components/WebPushSettings';
 import { useAppMode } from '@/contexts/AppModeContext';
 import { useOnboarding } from '@/contexts/OnboardingContext';
-import { usePushNotifications } from '@/contexts/PushNotificationsContext';
 import { useSessionContext, useUser } from '@/contexts/UserContext';
 import { api } from '@/convex/_generated/api';
 import type { Id } from '@/convex/_generated/dataModel';
@@ -55,6 +45,7 @@ import {
 } from '@/lib/accountDeletionReset';
 import { Alert } from '@/lib/alert';
 import { getConvexAuthSecureStoreKeysForCleanup } from '@/lib/auth/storageKeys';
+import { clearDeletedAccountBrowserPush } from '@/lib/web-permissions/browserPushCleanup';
 import { clearPendingJoin } from '@/lib/deeplink/pendingJoin';
 import { productPageBackground, webPage } from '@/lib/design/webProductChrome';
 import { safePush } from '@/lib/navigation';
@@ -62,10 +53,6 @@ import {
   CUSTOMER_ROUTES,
   customerSettingsLegalRoute,
 } from '@/lib/navigation/customerRoutes';
-import {
-  type NotificationRegistrationFailure,
-  resolveNotificationFailurePresentation,
-} from '@/lib/pushNotificationState';
 import {
   flexDirection,
   justifyContent,
@@ -160,42 +147,6 @@ function formatStaffBusinessTitle(businessName: string) {
   return name.length > 0 ? `מעבר ל${name}` : 'מעבר לעסק';
 }
 
-function showNotificationEnableFailure(
-  failure: NotificationRegistrationFailure | null
-) {
-  const presentation = resolveNotificationFailurePresentation(failure);
-  if (!presentation) {
-    return;
-  }
-
-  if (presentation === 'permission-settings-required') {
-    Alert.alert(
-      TEXT.notificationsPermissionTitle,
-      TEXT.notificationsPermissionMessage,
-      [
-        { text: TEXT.cancel, style: 'cancel' },
-        {
-          text: TEXT.openSettings,
-          onPress: () => {
-            void Linking.openSettings();
-          },
-        },
-      ]
-    );
-    return;
-  }
-
-  if (presentation === 'permission-denied') {
-    Alert.alert(
-      TEXT.notificationsPermissionTitle,
-      TEXT.notificationsPermissionDeniedMessage
-    );
-    return;
-  }
-
-  Alert.alert(TEXT.errorTitle, TEXT.notificationsTechnicalFailure);
-}
-
 function getScannerRouteForStaffRole(staffRole: 'owner' | 'manager' | 'staff') {
   return staffRole === 'staff'
     ? '/(authenticated)/(staff)/scanner'
@@ -217,14 +168,9 @@ async function clearBusinessSelectionStorage(
   }
 }
 
-async function clearConvexAuthSecureStore() {
-  const cleanupResults = await Promise.allSettled(
-    getConvexAuthSecureStoreKeysForCleanup().map((key) =>
-      SecureStore.deleteItemAsync(key)
-    )
-  );
-  if (cleanupResults.some((result) => result.status === 'rejected')) {
-    throw new Error('AUTH_STORAGE_CLEANUP_FAILED');
+function clearConvexAuthBrowserStorage() {
+  for (const key of getConvexAuthSecureStoreKeysForCleanup()) {
+    localStorage.removeItem(key);
   }
 }
 
@@ -255,7 +201,7 @@ function NotificationToggleRow({
       accessibilityLabel={title}
       accessibilityHint={subtitle}
       accessibilityState={{ checked: enabled, disabled }}
-      {...(Platform.OS === 'web' ? { 'aria-checked': enabled } : {})}
+      aria-checked={enabled}
       style={({ pressed }) => [
         styles.notificationToggleRow,
         isLast ? styles.rowLast : null,
@@ -319,15 +265,6 @@ export default function SettingsScreen() {
   const { reset: resetOnboarding } = useOnboarding();
   const { isSwitchingBusiness, resetActiveBusinessState, setActiveBusinessId } =
     useActiveBusiness();
-  const {
-    clearDeletedAccountNotificationStorage,
-    isEnabled: notificationsEnabled,
-    isLoading: notificationsLoading,
-    isSyncing: notificationsSyncing,
-    refreshRegistration,
-    resetNotificationState,
-    setNotificationsEnabled,
-  } = usePushNotifications();
   const { signOut } = useAuthActions();
 
   const [deleteModalVisible, setDeleteModalVisible] = useState(false);
@@ -342,10 +279,8 @@ export default function SettingsScreen() {
     null
   );
   const resumeAccountDeletionHandledRef = useRef(false);
-  const refreshNotificationRegistrationRef = useRef(refreshRegistration);
 
   const isActionBusy = deleteBusy;
-  const notificationBusy = notificationsLoading || notificationsSyncing;
   const isDeleteConfirmationValid =
     deleteConfirmationText.trim().toUpperCase() === 'DELETE';
   const isDeleteFinalDisabled = deleteBusy || !isDeleteConfirmationValid;
@@ -373,36 +308,6 @@ export default function SettingsScreen() {
   });
   const singleStaffBusiness =
     staffBusinesses.length === 1 ? staffBusinesses[0] : null;
-
-  useEffect(() => {
-    refreshNotificationRegistrationRef.current = refreshRegistration;
-  }, [refreshRegistration]);
-
-  useFocusEffect(
-    useCallback(() => {
-      if (notificationsLoading) {
-        return;
-      }
-      const refresh = () => {
-        void refreshNotificationRegistrationRef
-          .current()
-          .catch(() => undefined);
-      };
-      refresh();
-
-      const appStateSubscription = AppState.addEventListener(
-        'change',
-        (nextState) => {
-          if (nextState === 'active') {
-            refresh();
-          }
-        }
-      );
-      return () => {
-        appStateSubscription.remove();
-      };
-    }, [notificationsLoading])
-  );
 
   useEffect(() => {
     setMarketingEnabled(user?.marketingOptIn === true);
@@ -531,10 +436,6 @@ export default function SettingsScreen() {
             run: resetOnboarding,
           },
           {
-            name: 'notification-state',
-            run: resetNotificationState,
-          },
-          {
             name: 'app-mode',
             run: resetAppMode,
           },
@@ -554,8 +455,8 @@ export default function SettingsScreen() {
               ),
           },
           {
-            name: 'notification-preferences',
-            run: clearDeletedAccountNotificationStorage,
+            name: 'browser-push',
+            run: () => clearDeletedAccountBrowserPush(String(user?._id ?? '')),
           },
           {
             name: 'pending-join',
@@ -567,7 +468,7 @@ export default function SettingsScreen() {
           },
           {
             name: 'auth-storage',
-            run: clearConvexAuthSecureStore,
+            run: clearConvexAuthBrowserStorage,
           },
           {
             name: 'welcome-navigation',
@@ -620,26 +521,6 @@ export default function SettingsScreen() {
       [{ text: TEXT.ok }],
       { cancelable: false }
     );
-  };
-
-  const toggleNotifications = async () => {
-    if (notificationBusy) {
-      return;
-    }
-
-    const nextValue = !notificationsEnabled;
-
-    try {
-      const result = await setNotificationsEnabled(nextValue);
-      if (nextValue && !result.registered) {
-        showNotificationEnableFailure(result.failure);
-      }
-    } catch (error) {
-      Alert.alert(
-        TEXT.errorTitle,
-        toErrorMessage(error, TEXT.notificationsSaveFailed)
-      );
-    }
   };
 
   const toggleMarketing = async () => {
@@ -809,15 +690,6 @@ export default function SettingsScreen() {
               icon="settings-outline"
               onPress={openAccountDetails}
             />
-            {Platform.OS !== 'web' ? (
-              <NotificationToggleRow
-                title={TEXT.notificationsToggleTitle}
-                subtitle={TEXT.notificationsToggleSubtitle}
-                enabled={notificationsEnabled}
-                disabled={notificationBusy}
-                onPress={toggleNotifications}
-              />
-            ) : null}
             <NotificationToggleRow
               title={TEXT.marketingToggleTitle}
               subtitle={TEXT.marketingToggleSubtitle}
@@ -1016,7 +888,7 @@ const styles = StyleSheet.create({
     alignSelf: 'stretch',
     minHeight: 52,
     borderRadius: 999,
-    backgroundColor: Platform.OS === 'web' ? '#1230A8' : '#2F6BFF',
+    backgroundColor: '#1230A8',
     paddingHorizontal: 20,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1032,7 +904,7 @@ const styles = StyleSheet.create({
   staffRowActionPill: {
     minHeight: 32,
     borderRadius: 999,
-    backgroundColor: Platform.OS === 'web' ? '#1230A8' : '#2F6BFF',
+    backgroundColor: '#1230A8',
     paddingHorizontal: 12,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1119,7 +991,7 @@ const styles = StyleSheet.create({
     borderRadius: 10.5,
   },
   notificationSwitchThumbEnabled: {
-    backgroundColor: Platform.OS === 'web' ? '#1230A8' : '#2F6BFF',
+    backgroundColor: '#1230A8',
   },
   notificationSwitchThumbDisabled: {
     backgroundColor: '#A1A1AA',

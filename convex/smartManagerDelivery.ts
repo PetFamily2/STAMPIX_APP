@@ -14,20 +14,15 @@ import {
 import { isBusinessPermanentDeletionInProgress } from './guards';
 import { hasConflictingCampaignContact } from './lib/campaignContactPolicy';
 import {
-  buildSmartManagerDeliveryAttemptId,
-  buildSmartManagerDeliveryLeaseToken,
   buildSmartManagerInboxDedupeKey,
-  classifySmartManagerExpoTicket,
   getSmartManagerPushBackoffMs,
   isSmartManagerRecipientTerminal,
   SMART_MANAGER_DELIVERING_RECOVERY_LIMIT,
   SMART_MANAGER_DELIVERY_BATCH_SIZE,
-  SMART_MANAGER_DELIVERY_LEASE_MS,
   SMART_MANAGER_DELIVERY_SWEEP_LIMIT,
   SMART_MANAGER_MAX_PUSH_ATTEMPTS,
   SMART_MANAGER_READY_RECOVERY_LIMIT,
   type SmartManagerDeliveryFailureCode,
-  type SmartManagerPushResult,
   sanitizeSmartManagerProviderTicketId,
 } from './lib/smartManagerDelivery';
 import {
@@ -45,7 +40,6 @@ import {
 } from './lib/smartManagerPreparedActions';
 import { SMART_MANAGER_POLICY_V1 } from './lib/smartManagerPolicy';
 import { SMART_MANAGER_SOURCE_LIMITS } from './lib/smartManagerSourceLimits';
-import { sendExpoPushMessages } from './pushNotifications';
 
 const AUDIT_RETENTION_MS = AI_AUDIT_RETENTION_MS;
 const DELIVERY_SINGLETON_LIMIT = 2;
@@ -67,35 +61,10 @@ type StartDeliveryResult =
   | { status: 'stale' }
   | { status: 'invalidated'; failureCode: SmartManagerDeliveryFailureCode };
 
-type ClaimedPushRecipient = {
-  recipientId: Id<'campaignRunRecipients'>;
-  campaignId: Id<'campaigns'>;
-  campaignRunId: Id<'campaignRuns'>;
-  userId: Id<'users'>;
-  pushTokenId: Id<'pushTokens'>;
-  token: string;
-  attemptId: string;
-  leaseToken: string;
-  leaseGeneration: number;
-  attemptNumber: number;
-  title: string;
-  body: string;
-};
-
 type DeliveryClaimResult =
   | { status: 'stale' | 'complete' }
   | { status: 'continued' }
-  | { status: 'waiting'; delayMs: number }
-  | { status: 'claimed'; recipients: ClaimedPushRecipient[] };
-
-type PushFinalization = {
-  recipientId: Id<'campaignRunRecipients'>;
-  pushTokenId: Id<'pushTokens'>;
-  attemptId: string;
-  leaseToken: string;
-  leaseGeneration: number;
-  result: SmartManagerPushResult;
-};
+  | { status: 'waiting'; delayMs: number };
 
 type FinalizeBatchResult =
   | { status: 'stale' | 'complete' }
@@ -118,16 +87,6 @@ const claimDeliveryRef = makeFunctionReference<
   { campaignRunId: Id<'campaignRuns'>; deliveryGeneration: number },
   DeliveryClaimResult
 >('smartManagerDelivery:claimSmartManagerDeliveryBatchInternal');
-
-const finalizeDeliveryRef = makeFunctionReference<
-  'mutation',
-  {
-    campaignRunId: Id<'campaignRuns'>;
-    deliveryGeneration: number;
-    results: PushFinalization[];
-  },
-  FinalizeBatchResult
->('smartManagerDelivery:finalizeSmartManagerDeliveryBatchInternal');
 
 const outcomeSweepRef = makeFunctionReference<
   'mutation',
@@ -855,6 +814,19 @@ export const claimSmartManagerDeliveryBatchInternal = internalMutation({
       .take(SMART_MANAGER_DELIVERY_BATCH_SIZE);
     if (expiredClaims.length > 0) {
       for (const recipient of expiredClaims) {
+        const user = await ctx.db.get(recipient.userId);
+        if (!user || user.isActive !== true || user.marketingOptIn !== true) {
+          await ctx.db.patch(recipient._id, {
+            executionState: 'failed_terminal',
+            lastFailureCode: 'RECIPIENT_ACCOUNT_UNAVAILABLE',
+            leaseToken: undefined,
+            leaseExpiresAt: undefined,
+            nextAttemptAt: undefined,
+            terminalAt: now,
+            updatedAt: now,
+          });
+          continue;
+        }
         await terminalizeWithInApp(ctx, {
           run,
           campaign,
@@ -885,7 +857,6 @@ export const claimSmartManagerDeliveryBatchInternal = internalMutation({
             .take(SMART_MANAGER_DELIVERY_BATCH_SIZE - pending.length)
         : [];
     const candidates = [...pending, ...dueRetryable];
-    const claimed: ClaimedPushRecipient[] = [];
     for (const recipient of candidates) {
       const user = await ctx.db.get(recipient.userId);
       if (!user || user.isActive !== true || user.marketingOptIn !== true) {
@@ -930,63 +901,15 @@ export const claimSmartManagerDeliveryBatchInternal = internalMutation({
         });
         continue;
       }
-      const activeTokens = await ctx.db
-        .query('pushTokens')
-        .withIndex('by_userId', (q) => q.eq('userId', recipient.userId))
-        .filter((q) => q.eq(q.field('isActive'), true))
-        .order('desc')
-        .take(1);
-      const pushToken = activeTokens[0];
-      if (!pushToken) {
-        await terminalizeWithInApp(ctx, {
-          run,
-          campaign,
-          recipient,
-          now,
-          fallbackReason: 'PUSH_TOKEN_MISSING',
-        });
-        continue;
-      }
-      const attemptNumber = (recipient.attemptCount ?? 0) + 1;
-      const leaseGeneration = (recipient.leaseGeneration ?? 0) + 1;
-      const attemptId = buildSmartManagerDeliveryAttemptId({
-        campaignRunId: String(run._id),
-        recipientKey: recipient.recipientKey,
-        deliveryGeneration: args.deliveryGeneration,
-        attemptNumber,
-        leaseGeneration,
+      // A previously approved native push intent can only use the existing
+      // durable inbox fallback now. Do not claim a push was attempted.
+      await terminalizeWithInApp(ctx, {
+        run,
+        campaign,
+        recipient,
+        now,
+        fallbackReason: 'PUSH_TOKEN_MISSING',
       });
-      const leaseToken = buildSmartManagerDeliveryLeaseToken({
-        attemptId,
-        claimedAt: now,
-      });
-      await ctx.db.patch(recipient._id, {
-        executionState: 'dispatching',
-        attemptCount: attemptNumber,
-        attemptId,
-        leaseToken,
-        leaseGeneration,
-        leaseExpiresAt: now + SMART_MANAGER_DELIVERY_LEASE_MS,
-        nextAttemptAt: undefined,
-        updatedAt: now,
-      });
-      claimed.push({
-        recipientId: recipient._id,
-        campaignId: run.campaignId,
-        campaignRunId: run._id,
-        userId: recipient.userId,
-        pushTokenId: pushToken._id,
-        token: pushToken.token,
-        attemptId,
-        leaseToken,
-        leaseGeneration,
-        attemptNumber,
-        title: campaign.messageTitle,
-        body: campaign.messageBody,
-      });
-    }
-    if (claimed.length > 0) {
-      return { status: 'claimed', recipients: claimed };
     }
     const reconciliation = await reconcileRunAndSchedule(
       ctx,
@@ -1003,49 +926,6 @@ export const claimSmartManagerDeliveryBatchInternal = internalMutation({
     return { status: 'stale' };
   },
 });
-
-export async function sendSmartManagerPushBatch(
-  recipients: ClaimedPushRecipient[]
-): Promise<SmartManagerPushResult[]> {
-  if (recipients.length > SMART_MANAGER_DELIVERY_BATCH_SIZE) {
-    throw new Error('SMART_MANAGER_DELIVERY_BATCH_LIMIT_EXCEEDED');
-  }
-  const transport = await sendExpoPushMessages(
-    recipients.map((recipient) => ({
-      to: recipient.token,
-      title: recipient.title,
-      body: recipient.body,
-      sound: 'default',
-      channelId: 'default',
-      data: {
-        campaignId: String(recipient.campaignId),
-        campaignRunId: String(recipient.campaignRunId),
-        notificationType: 'smart_manager_winback',
-      },
-    }))
-  );
-  if (!transport.ok) {
-    if (transport.failureKind !== 'http_rejected') {
-      return recipients.map(() => ({
-        status: 'ambiguous_failure' as const,
-        code: 'PUSH_OUTCOME_AMBIGUOUS' as const,
-      }));
-    }
-    if (transport.statusCode === 429 || transport.statusCode >= 500) {
-      return recipients.map(() => ({
-        status: 'transient_failure' as const,
-        code: 'PUSH_PROVIDER_TRANSIENT' as const,
-      }));
-    }
-    return recipients.map(() => ({
-      status: 'permanent_failure' as const,
-      code: 'PUSH_PROVIDER_REJECTED' as const,
-    }));
-  }
-  return recipients.map((_, index) =>
-    classifySmartManagerExpoTicket(transport.tickets[index] ?? {})
-  );
-}
 
 export const finalizeSmartManagerDeliveryBatchInternal = internalMutation({
   args: {
@@ -1249,39 +1129,10 @@ export const runSmartManagerDeliveryInternal = internalAction({
   },
   handler: async (ctx, args) => {
     const claim = await ctx.runMutation(claimDeliveryRef, args);
-    if (claim.status !== 'claimed') {
-      if (claim.status === 'stale') {
-        return { status: 'stale' as const };
-      }
-      if (claim.status === 'complete') {
-        return { status: 'complete' as const };
-      }
-      return { status: 'continued' as const };
+    if (claim.status === 'stale' || claim.status === 'complete') {
+      return { status: claim.status };
     }
-    const results = await sendSmartManagerPushBatch(claim.recipients);
-    const finalized = await ctx.runMutation(finalizeDeliveryRef, {
-      campaignRunId: args.campaignRunId,
-      deliveryGeneration: args.deliveryGeneration,
-      results: claim.recipients.map((recipient, index) => ({
-        recipientId: recipient.recipientId,
-        pushTokenId: recipient.pushTokenId,
-        attemptId: recipient.attemptId,
-        leaseToken: recipient.leaseToken,
-        leaseGeneration: recipient.leaseGeneration,
-        result: results[index] ?? {
-          status: 'ambiguous_failure',
-          code: 'PUSH_OUTCOME_AMBIGUOUS',
-        },
-      })),
-    });
-    return {
-      status:
-        finalized.status === 'complete'
-          ? ('complete' as const)
-          : finalized.status === 'stale'
-            ? ('stale' as const)
-            : ('continued' as const),
-    };
+    return { status: 'continued' as const };
   },
 });
 

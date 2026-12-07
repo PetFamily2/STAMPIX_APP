@@ -7,7 +7,7 @@ const ADMIN_SEARCH_LIMIT = 20;
 
 async function requireSystemAdmin(ctx: any) {
   const user = await requireCurrentUser(ctx);
-  if (user.isAdmin !== true) {
+  if (user.isAdmin !== true || user.isActive !== true) {
     throw new Error('ADMIN_REQUIRED');
   }
   return user;
@@ -387,10 +387,7 @@ type AdminActivityItem = {
 export const getBusinessActivity = query({
   args: { businessId: v.id('businesses') },
   handler: async (ctx, { businessId }) => {
-    const admin = await requireSystemAdmin(ctx);
-    if (admin.isActive === false) {
-      throw new Error('ADMIN_REQUIRED');
-    }
+    await requireSystemAdmin(ctx);
     if (!(await ctx.db.get(businessId))) {
       return null;
     }

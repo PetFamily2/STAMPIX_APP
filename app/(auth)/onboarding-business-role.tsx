@@ -2,7 +2,6 @@ import { usePreventRemove } from '@react-navigation/native';
 import { useConvexAuth, useMutation, useQuery } from 'convex/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  KeyboardAvoidingView,
   Platform,
   StyleSheet,
   TextInput,
@@ -356,9 +355,8 @@ export default function OnboardingBusinessRoleScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <KeyboardAvoidingView
+      <View
         style={styles.content}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <StandaloneBackTitleHeader
           title={SETUP_COPY.title}
@@ -482,7 +480,7 @@ export default function OnboardingBusinessRoleScreen() {
             label={SETUP_COPY.continue}
           />
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </SafeAreaView>
   );
 }

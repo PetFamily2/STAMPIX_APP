@@ -4,7 +4,6 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { type ComponentProps, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Modal,
   Platform,
   Text as RNText,
@@ -211,8 +210,7 @@ export function ClassicCardWizard() {
   };
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    <View
       className="flex-1 bg-[#F3F5F9]"
       style={{ flex: 1 }}
     >
@@ -502,7 +500,7 @@ export function ClassicCardWizard() {
           )}
         </View>
       </EditorStickyFooter>
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 
