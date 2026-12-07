@@ -361,6 +361,107 @@ export const getBusinessDetail = query({
   },
 });
 
+const ACTIVITY_LIMIT = 20;
+const LOYALTY_ACTIVITY_TYPES = [
+  'STAMP_ADDED',
+  'REWARD_REDEEMED',
+  'REFERRAL_BENEFIT_REDEEMED',
+  'STAMP_REVERTED',
+  'REWARD_REDEEM_REVERTED',
+] as const;
+
+type AdminActivityKind =
+  | 'MEMBERSHIP_CREATED'
+  | (typeof LOYALTY_ACTIVITY_TYPES)[number]
+  | 'disable_customer_referral_link'
+  | 'disable_business_referral_link'
+  | 'revoke_referral_reward'
+  | 'mark_customer_referral_invalid';
+
+type AdminActivityItem = {
+  kind: AdminActivityKind;
+  at: number;
+  actor: 'business_team' | 'system_admin' | null;
+};
+
+export const getBusinessActivity = query({
+  args: { businessId: v.id('businesses') },
+  handler: async (ctx, { businessId }) => {
+    const admin = await requireSystemAdmin(ctx);
+    if (admin.isActive === false) {
+      throw new Error('ADMIN_REQUIRED');
+    }
+    if (!(await ctx.db.get(businessId))) {
+      return null;
+    }
+
+    const [memberships, referralChanges, loyaltyGroups] = await Promise.all([
+      ctx.db
+        .query('memberships')
+        .withIndex('by_businessId_createdAt', (q) =>
+          q.eq('businessId', businessId)
+        )
+        .order('desc')
+        .take(ACTIVITY_LIMIT),
+      ctx.db
+        .query('referralAdminAuditLog')
+        .withIndex('by_businessId_createdAt', (q) =>
+          q.eq('businessId', businessId)
+        )
+        .order('desc')
+        .take(ACTIVITY_LIMIT),
+      Promise.all(
+        LOYALTY_ACTIVITY_TYPES.map(async (kind) => ({
+          kind,
+          rows: await ctx.db
+            .query('events')
+            .withIndex('by_businessId_type_createdAt', (q) =>
+              q.eq('businessId', businessId).eq('type', kind)
+            )
+            .order('desc')
+            .take(ACTIVITY_LIMIT),
+        }))
+      ),
+    ]);
+
+    // Project only the operation, time and evidenced actor category. Never
+    // expose profile, provider, QR, device, free text or snapshot fields here.
+    const entries: AdminActivityItem[] = [
+      ...memberships.map(
+        (row): AdminActivityItem => ({
+          kind: 'MEMBERSHIP_CREATED',
+          at: row.createdAt,
+          actor: null,
+        })
+      ),
+      ...referralChanges
+        .filter((row) => row.redactedAt === undefined)
+        .map(
+          (row): AdminActivityItem => ({
+            kind: row.action,
+            at: row.createdAt,
+            actor: 'system_admin',
+          })
+        ),
+      ...loyaltyGroups.flatMap(({ kind, rows }) =>
+        rows.map(
+          (row): AdminActivityItem => ({
+            kind,
+            at: row.createdAt,
+            actor:
+              row.actorUserId &&
+              (row.source === 'scanner_commit' || row.source === 'scanner_undo')
+                ? 'business_team'
+                : null,
+          })
+        )
+      ),
+    ];
+
+    return entries.sort((a, b) => b.at - a.at).slice(0, ACTIVITY_LIMIT);
+  },
+});
+
 export const getBillingAttention = query({
   args: {},
   handler: async (ctx) => {

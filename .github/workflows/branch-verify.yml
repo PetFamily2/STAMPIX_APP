@@ -88,10 +88,8 @@ jobs:
         run: bun test
       - name: Type check
         run: bun run type-check
-      - name: Manual RTL source and native config contracts
-        run: |
-          bun run verify:rtl-build-source
-          bun run verify:rtl-native-config
+      - name: Manual RTL source contract
+        run: bun run verify:rtl-build-source
       - name: Phase 1 boundaries and Native billing guard
         if: startsWith(github.head_ref, 'pwa/phase-1-')
         run: node scripts/verify-web-phase1-boundaries.mjs
@@ -101,15 +99,7 @@ jobs:
       - name: Scanner safety and protected camera/billing contracts
         if: startsWith(github.head_ref, 'pwa/phase-3-') || startsWith(github.head_ref, 'agent/launch-') || startsWith(github.head_ref, 'integration/release-hardening-')
         run: node scripts/verify-web-phase3-boundaries.mjs
-      - name: Export Web, iOS and Android JavaScript with rollout enabled
-        if: ${{ !startsWith(github.head_ref, 'agent/launch-') }}
-        env:
-          EXPO_PUBLIC_WEB_ROLE_ROUTING: 'true'
-          EXPO_PUBLIC_PWA_ENABLED: 'true'
-          EXPO_PUBLIC_SCANNER_RECEIPTS: 'true'
-        run: bunx expo export --platform all --output-dir ${{ runner.temp }}/phase1-verify-export --max-workers 2
-      - name: Export Web only for launch work
-        if: startsWith(github.head_ref, 'agent/launch-')
+      - name: Export Web and PWA JavaScript with rollout enabled
         env:
           EXPO_PUBLIC_WEB_ROLE_ROUTING: 'true'
           EXPO_PUBLIC_PWA_ENABLED: 'true'

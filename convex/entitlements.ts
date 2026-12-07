@@ -1,23 +1,11 @@
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
-import {
-  internalMutation,
-  internalQuery,
-  mutation,
-  query,
-} from './_generated/server';
+import { internalQuery, mutation, query } from './_generated/server';
 import { requireActorHasBusinessCapability } from './guards';
 import {
   ensureBusinessBillingAccount,
-  getBillingAccountByProviderAppUserId,
   getBillingAccountForBusiness,
 } from './lib/billing/accounts';
-import { applyVerifiedBillingEvent } from './lib/billing/applyVerifiedBillingEvent';
-import { mapRevenueCatToCanonicalEvent } from './lib/billing/canonicalEvent';
-import {
-  isLegacyBusinessScopedAppUserId,
-  parseLegacyBusinessIdFromAppUserId,
-} from './lib/billing/identity';
 import { resolveCanonicalBillingState } from './lib/billing/lifecycle';
 import {
   planConfig as CONTRACT_PLAN_CONFIG,
@@ -27,7 +15,6 @@ import {
   type BillingPeriod as ContractBillingPeriod,
   type BusinessPlan as ContractBusinessPlan,
 } from './lib/billing/productionContract';
-import { resolveRevenueCatPlanMapping as resolveMappedRevenueCatProduct } from './lib/billing/productMap';
 import { reserveUsageSlot } from './lib/billing/usageCounters';
 import { monthKeyFromTimestamp } from './lib/recommendationUtils';
 
@@ -40,11 +27,6 @@ export type BusinessSubscriptionStatus =
   | 'canceled'
   | 'inactive';
 export type BillingPeriod = ContractBillingPeriod;
-
-export type RevenueCatPlanMapping = {
-  plan: BusinessPlan;
-  period: BillingPeriod;
-};
 
 export type CanonicalFeatureKey =
   | 'team'
@@ -237,93 +219,8 @@ const ACTIVE_PAID_STATUSES: BusinessSubscriptionStatus[] = [
   'trialing',
 ];
 
-const REVENUECAT_ACTIVATION_EVENT_TYPES = new Set([
-  'INITIAL_PURCHASE',
-  'NON_RENEWING_PURCHASE',
-  'RENEWAL',
-  'PRODUCT_CHANGE',
-  'UNCANCELLATION',
-  'TRIAL_STARTED',
-  'SUBSCRIPTION_EXTENDED',
-  'REFUND_REVERSED',
-]);
-
-const REVENUECAT_REVOKE_EVENT_TYPES = new Set(['EXPIRATION', 'REFUND']);
-
-const REVENUECAT_PAST_DUE_EVENT_TYPES = new Set(['BILLING_ISSUE']);
-const REVENUECAT_CANCELLATION_EVENT_TYPES = new Set(['CANCELLATION']);
-const REVENUECAT_SAFE_IRRELEVANT_EVENT_TYPES = new Set([
-  'TRANSFER',
-  'SUBSCRIBER_ALIAS',
-  'TEST',
-  'EXPERIMENT_ENROLLMENT',
-  'TEMPORARY_ENTITLEMENT_GRANT',
-  'INVOICE_ISSUANCE',
-]);
-
 function throwEntitlementError(payload: EntitlementErrorPayload): never {
   throw new ConvexError(payload);
-}
-
-export function resolveRevenueCatPlanMapping(args: {
-  productId?: string;
-  newProductId?: string;
-  entitlementIds?: string[];
-  requireEntitlement?: boolean;
-}): RevenueCatPlanMapping {
-  const mapped = resolveMappedRevenueCatProduct({
-    productId: args.productId,
-    newProductId: args.newProductId,
-    entitlementIds: args.entitlementIds,
-    requireEntitlement: args.requireEntitlement,
-  });
-  return {
-    plan: mapped.plan,
-    period: mapped.period,
-  };
-}
-
-function shouldRevokeAccessForRevenueCatEvent(eventType: string) {
-  return REVENUECAT_REVOKE_EVENT_TYPES.has(eventType);
-}
-
-function assertSupportedRevenueCatEventType(eventType: string) {
-  if (
-    REVENUECAT_ACTIVATION_EVENT_TYPES.has(eventType) ||
-    REVENUECAT_REVOKE_EVENT_TYPES.has(eventType) ||
-    REVENUECAT_PAST_DUE_EVENT_TYPES.has(eventType) ||
-    REVENUECAT_CANCELLATION_EVENT_TYPES.has(eventType) ||
-    REVENUECAT_SAFE_IRRELEVANT_EVENT_TYPES.has(eventType) ||
-    eventType === 'SUBSCRIPTION_PAUSED'
-  ) {
-    return;
-  }
-
-  throw new Error('REVENUECAT_UNSUPPORTED_EVENT_TYPE');
-}
-
-function isSafeIrrelevantRevenueCatEvent(eventType: string) {
-  return REVENUECAT_SAFE_IRRELEVANT_EVENT_TYPES.has(eventType);
-}
-
-type RevenueCatBusinessIdNormalizer = {
-  db: {
-    normalizeId: (
-      tableName: 'businesses',
-      id: string
-    ) => Id<'businesses'> | null;
-  };
-};
-
-function normalizeRevenueCatBusinessIdOrThrow(
-  ctx: RevenueCatBusinessIdNormalizer,
-  businessId: string
-): Id<'businesses'> {
-  const normalizedId = ctx.db.normalizeId('businesses', businessId);
-  if (!normalizedId) {
-    throw new Error('REVENUECAT_INVALID_APP_USER_ID');
-  }
-  return normalizedId;
 }
 
 export function normalizeBusinessPlan(value: unknown): BusinessPlan {
@@ -1259,271 +1156,6 @@ export async function enforceTeamAccessForPlanState(
   // Team feature/seat gates are entitlement-derived at invite and access time.
   return;
 }
-
-async function findRevenueCatSubscriptionRow(
-  ctx: any,
-  args: {
-    businessId: Id<'businesses'>;
-    providerSubscriptionId?: string;
-  }
-) {
-  if (args.providerSubscriptionId) {
-    const byProviderSubscriptionId = await ctx.db
-      .query('subscriptions')
-      .withIndex('by_providerSubscriptionId', (q: any) =>
-        q.eq('providerSubscriptionId', args.providerSubscriptionId)
-      )
-      .first();
-
-    if (byProviderSubscriptionId) {
-      return byProviderSubscriptionId;
-    }
-  }
-
-  const businessSubscriptions = await ctx.db
-    .query('subscriptions')
-    .withIndex('by_businessId', (q: any) => q.eq('businessId', args.businessId))
-    .collect();
-
-  return (
-    businessSubscriptions
-      .filter((subscription: any) => subscription.provider === 'revenuecat')
-      .sort((left: any, right: any) => {
-        const updatedDelta = (right.updatedAt ?? 0) - (left.updatedAt ?? 0);
-        if (updatedDelta !== 0) {
-          return updatedDelta;
-        }
-        return String(left._id).localeCompare(String(right._id));
-      })[0] ?? null
-  );
-}
-
-async function upsertRevenueCatSubscriptionRow(
-  ctx: any,
-  args: {
-    businessId: Id<'businesses'>;
-    plan: BusinessPlan;
-    status: BusinessSubscriptionStatus;
-    period: BillingPeriod;
-    startAt: number;
-    endAt: number | null;
-    providerSubscriptionId?: string;
-    now: number;
-  }
-) {
-  const existing = await findRevenueCatSubscriptionRow(ctx, {
-    businessId: args.businessId,
-    providerSubscriptionId: args.providerSubscriptionId,
-  });
-  const payload = {
-    businessId: args.businessId,
-    plan: args.plan,
-    status: args.status,
-    period: args.period,
-    startAt: args.startAt,
-    endAt: args.endAt,
-    provider: 'revenuecat' as const,
-    providerSubscriptionId: args.providerSubscriptionId,
-    updatedAt: args.now,
-  };
-
-  if (existing) {
-    await ctx.db.patch(existing._id, payload);
-    return existing._id;
-  }
-
-  return await ctx.db.insert('subscriptions', {
-    ...payload,
-    createdAt: args.now,
-  });
-}
-
-export const applyRevenueCatWebhookEvent = internalMutation({
-  args: {
-    eventId: v.string(),
-    eventType: v.string(),
-    appUserId: v.string(),
-    businessId: v.optional(v.string()),
-    productId: v.optional(v.string()),
-    newProductId: v.optional(v.string()),
-    entitlementIds: v.optional(v.array(v.string())),
-    plan: v.optional(
-      v.union(v.literal('starter'), v.literal('pro'), v.literal('premium'))
-    ),
-    period: v.optional(v.union(v.literal('monthly'), v.literal('yearly'))),
-    purchasedAt: v.optional(v.number()),
-    expirationAt: v.optional(v.union(v.number(), v.null())),
-    gracePeriodEndAt: v.optional(v.union(v.number(), v.null())),
-    providerEventAt: v.optional(v.number()),
-    providerSubscriptionId: v.optional(v.string()),
-    rawEvent: v.any(),
-  },
-  handler: async (ctx, args) => {
-    assertSupportedRevenueCatEventType(args.eventType);
-    const now = Date.now();
-    const existingEvent = await ctx.db
-      .query('revenueCatWebhookEvents')
-      .withIndex('by_eventId', (q: any) => q.eq('eventId', args.eventId))
-      .first();
-    if (existingEvent) {
-      return {
-        ok: true,
-        duplicate: true,
-        eventId: args.eventId,
-        businessId: existingEvent.businessId,
-      };
-    }
-
-    if (isSafeIrrelevantRevenueCatEvent(args.eventType)) {
-      await ctx.db.insert('revenueCatWebhookEvents', {
-        eventId: args.eventId,
-        eventType: args.eventType,
-        appUserId: args.appUserId,
-        status: 'ignored',
-        ignoredReason: 'safe_irrelevant',
-        providerEventAt: args.providerEventAt,
-        receivedAt: now,
-        processedAt: now,
-        rawEvent: args.rawEvent,
-      });
-      return {
-        ok: true,
-        duplicate: false,
-        ignored: true,
-        reason: 'safe_irrelevant',
-      };
-    }
-
-    const isRevokeEvent = shouldRevokeAccessForRevenueCatEvent(args.eventType);
-    const mapping = resolveRevenueCatPlanMapping({
-      productId: args.productId,
-      newProductId: args.newProductId,
-      entitlementIds: args.entitlementIds,
-      requireEntitlement: !isRevokeEvent && args.eventType !== 'EXPIRATION',
-    });
-    if (args.plan !== undefined && args.plan !== mapping.plan) {
-      throw new Error('REVENUECAT_PLAN_IDENTIFIER_CONFLICT');
-    }
-    if (args.period !== undefined && args.period !== mapping.period) {
-      throw new Error('REVENUECAT_PERIOD_IDENTIFIER_CONFLICT');
-    }
-
-    const billingAccountByIdentity = await getBillingAccountByProviderAppUserId(
-      ctx,
-      args.appUserId
-    );
-    let businessId: Id<'businesses'> | null =
-      billingAccountByIdentity?.businessId ?? null;
-    if (!businessId && args.businessId) {
-      businessId = normalizeRevenueCatBusinessIdOrThrow(ctx, args.businessId);
-    }
-    if (!businessId && isLegacyBusinessScopedAppUserId(args.appUserId)) {
-      const legacyId = parseLegacyBusinessIdFromAppUserId(args.appUserId);
-      if (legacyId) {
-        businessId = normalizeRevenueCatBusinessIdOrThrow(ctx, legacyId);
-      }
-    }
-    if (!businessId) {
-      throw new Error('REVENUECAT_UNKNOWN_PROVIDER_IDENTITY');
-    }
-
-    const business = await ctx.db.get(businessId);
-    if (!business) {
-      throw new Error('REVENUECAT_UNKNOWN_PROVIDER_IDENTITY');
-    }
-
-    await ensureBusinessBillingAccount(ctx, {
-      businessId,
-      ownerUserId: business.ownerUserId,
-      preferredProviderAppUserId: args.appUserId,
-      now,
-    });
-
-    const canonicalEvent = mapRevenueCatToCanonicalEvent({
-      eventId: args.eventId,
-      eventType: args.eventType,
-      businessId,
-      plan: mapping.plan,
-      billingPeriod: mapping.period,
-      purchasedAt: args.purchasedAt,
-      expirationAt: args.expirationAt,
-      gracePeriodEndAt: args.gracePeriodEndAt,
-      providerEventAt: args.providerEventAt,
-      providerProductId: args.newProductId ?? args.productId,
-      providerSubscriptionId: args.providerSubscriptionId,
-      fallbackPeriodStartAt: business.subscriptionStartAt ?? null,
-      fallbackPeriodEndAt: business.subscriptionEndAt ?? null,
-      now,
-    });
-    const applied = await applyVerifiedBillingEvent(ctx, canonicalEvent);
-    if (!applied.applied) {
-      await ctx.db.insert('revenueCatWebhookEvents', {
-        eventId: args.eventId,
-        eventType: args.eventType,
-        appUserId: args.appUserId,
-        businessId,
-        productId: args.productId,
-        entitlementIds: args.entitlementIds,
-        status: 'ignored_stale',
-        ignoredReason: 'older_than_last_provider_event',
-        providerEventAt: canonicalEvent.occurredAt,
-        receivedAt: now,
-        processedAt: now,
-        rawEvent: args.rawEvent,
-      });
-      return {
-        ok: true,
-        duplicate: false,
-        ignored: true,
-        reason: 'stale_event',
-        eventId: args.eventId,
-        businessId,
-      };
-    }
-
-    await ctx.db.insert('revenueCatWebhookEvents', {
-      eventId: args.eventId,
-      eventType: args.eventType,
-      appUserId: args.appUserId,
-      businessId,
-      productId: args.productId,
-      entitlementIds: args.entitlementIds,
-      status: 'processed',
-      providerEventAt: canonicalEvent.occurredAt,
-      receivedAt: now,
-      processedAt: now,
-      rawEvent: args.rawEvent,
-    });
-
-    await upsertRevenueCatSubscriptionRow(ctx, {
-      businessId,
-      plan: canonicalEvent.plan,
-      status: canonicalEvent.status,
-      period: canonicalEvent.billingPeriod,
-      startAt: canonicalEvent.periodStartAt,
-      endAt: canonicalEvent.periodEndAt,
-      providerSubscriptionId: args.providerSubscriptionId,
-      now,
-    });
-
-    await enforceTeamAccessForPlanState(ctx, {
-      businessId,
-      plan: canonicalEvent.plan,
-      status: canonicalEvent.status,
-      subscriptionEndAt: canonicalEvent.periodEndAt,
-      now,
-    });
-
-    return {
-      ok: true,
-      duplicate: false,
-      eventId: args.eventId,
-      businessId,
-      plan: canonicalEvent.plan,
-      status: canonicalEvent.status,
-    };
-  },
-});
 
 export const syncBusinessSubscription = mutation({
   args: {

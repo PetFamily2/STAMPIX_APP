@@ -27,6 +27,32 @@ if (
   !manifest.icons.some((icon) => icon.src === '/pwa/icon.png')
 )
   throw new Error('PWA_MANIFEST_INVALID');
+for (const [src, size, purpose] of [
+  ['/pwa/icon-192.png', 192, 'any'],
+  ['/pwa/icon-512.png', 512, 'any'],
+  ['/pwa/icon-maskable-512.png', 512, 'maskable'],
+]) {
+  const sizes = `${size}x${size}`;
+  if (
+    !manifest.icons.some(
+      (icon) =>
+        icon.src === src &&
+        icon.sizes === sizes &&
+        icon.type === 'image/png' &&
+        icon.purpose === purpose
+    )
+  )
+    throw new Error('PWA_INSTALL_ICON_MISSING');
+  const png = readFileSync(join(directory, src.slice(1)));
+  if (
+    png.length < 24 ||
+    png.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a' ||
+    png.toString('ascii', 12, 16) !== 'IHDR' ||
+    png.readUInt32BE(16) !== size ||
+    png.readUInt32BE(20) !== size
+  )
+    throw new Error('PWA_INSTALL_ICON_INVALID');
+}
 for (const path of [
   'pwa/icon.png',
   'pwa/offline.html',

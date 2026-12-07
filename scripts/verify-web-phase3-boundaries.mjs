@@ -20,7 +20,7 @@ const files = new Set(
       .split('\n'),
   ].filter(Boolean)
 );
-// Release Candidate scope is authorized. Preserve the Native camera and billing/RTL contracts.
+// Preserve the camera, billing and RTL contracts; only allow exact reviewed retirements.
 for (const file of [
   'components/QrScanner.tsx',
   'app/(authenticated)/(staff)/scanner.tsx',
@@ -35,7 +35,18 @@ for (const file of [
   const approvedAdaptiveWinback = file === 'convex/scanner.ts' &&
     createHash('sha256').update(current.toString('utf8').replace(/\r\n/g, '\n')).digest('hex') ===
       '3a25cfd9d337d7d9f2e4486150c4c663697437c89230d1affb9cabf7f10ea835';
-  if (!before.equals(current) && !approvedAdaptiveWinback) {
+  const approvedStoreClientRemoval = file === 'config/appConfig.ts' &&
+    createHash('sha256').update(current.toString('utf8').replace(/\r\n/g, '\n')).digest('hex') ===
+      '6cb2a4b2b8acac48044a20b05bd7f009d730fc0210fb7eb8b592d0ca2542b6dd';
+  const approvedWebOnlyAppConfig = file === 'app.json' &&
+    createHash('sha256').update(current.toString('utf8').replace(/\r\n/g, '\n')).digest('hex') ===
+      '8d778e9259d818664f1b54de769d0aad636fe4013b555e8fc3c5f6bee96cb62b';
+  if (
+    !before.equals(current) &&
+    !approvedAdaptiveWinback &&
+    !approvedStoreClientRemoval &&
+    !approvedWebOnlyAppConfig
+  ) {
     throw new Error(`Protected camera/billing/backend source changed: ${file}`);
   }
 }

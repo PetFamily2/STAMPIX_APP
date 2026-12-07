@@ -24,12 +24,6 @@ import {
   upsertProviderRevocationCredential,
 } from './providerCredentials';
 
-const AUTH_REDIRECT_APP_PREFIXES = ['stampaix://'] as const;
-const AUTH_REDIRECT_EXPO_DEV_PREFIXES = [
-  'exp://',
-  'exps://',
-  'https://auth.expo.io/',
-] as const;
 const WEB_OAUTH_CALLBACK_PATH = '/oauth-callback';
 const WEB_OAUTH_PRODUCTION_ORIGIN = 'https://business.stampaix.com';
 const WEB_OAUTH_DEVELOPMENT_ORIGIN = 'http://localhost:8081';
@@ -441,26 +435,6 @@ export function assertProductionAuthLogLevelSafe(
   }
 }
 
-export function isAllowedAuthAppRedirect(
-  redirectTo: string,
-  env: Partial<Record<string, string | undefined>> = process.env
-) {
-  const isAppDeepLink = AUTH_REDIRECT_APP_PREFIXES.some((prefix) =>
-    redirectTo.startsWith(prefix)
-  );
-  if (isAppDeepLink) {
-    return true;
-  }
-
-  if (isProductionRuntime(env)) {
-    return false;
-  }
-
-  return AUTH_REDIRECT_EXPO_DEV_PREFIXES.some((prefix) =>
-    redirectTo.startsWith(prefix)
-  );
-}
-
 function isAllowedWebOAuthCallback(
   redirectTo: string,
   env: Partial<Record<string, string | undefined>>
@@ -503,10 +477,6 @@ export function resolveAuthRedirectUrl(
   redirectTo: string,
   env: Partial<Record<string, string | undefined>> = process.env
 ): string {
-  if (isAllowedAuthAppRedirect(redirectTo, env)) {
-    return redirectTo;
-  }
-
   if (isAllowedWebOAuthCallback(redirectTo, env)) {
     return redirectTo;
   }

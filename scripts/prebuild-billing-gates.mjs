@@ -53,7 +53,6 @@ const sources = [
   'convex/lib/billing/productMap.ts',
   'convex/businessReferralEngine.ts',
   'lib/subscription/planComparison.ts',
-  'contexts/RevenueCatContext.tsx',
   'config/appConfig.ts',
   'lib/subscription/lockedAreaCopy.ts',
   'app/(authenticated)/(business)/settings-business-subscription.tsx',

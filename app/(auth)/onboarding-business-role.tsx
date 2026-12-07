@@ -34,6 +34,7 @@ import {
   BUSINESS_ONBOARDING_ROUTES,
   BUSINESS_ONBOARDING_TOTAL_STEPS,
 } from '@/lib/onboarding/businessOnboardingFlow';
+import { clearCanonicalWebReferral } from '@/lib/onboarding/canonicalWebReferral';
 import { useBusinessOnboardingDraftPersistence } from '@/lib/onboarding/useBusinessOnboardingDraftPersistence';
 import { useOnboardingTracking } from '@/lib/onboarding/useOnboardingTracking';
 import { flexDirection } from '@/lib/rtl';
@@ -236,6 +237,7 @@ export default function OnboardingBusinessRoleScreen() {
     setIsLeaving(true);
     try {
       await saveStep({ step: 'role', status: 'paused' });
+      if (Platform.OS === 'web' && user) clearCanonicalWebReferral(user._id);
       await setAppMode('customer');
       setExitConfirmed(true);
       void setActiveMode({ mode: 'customer' }).catch(async () => {

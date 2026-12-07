@@ -16,7 +16,6 @@ import { ActiveBusinessProvider } from '@/contexts/ActiveBusinessContext';
 import { AppModeProvider } from '@/contexts/AppModeContext';
 import { OnboardingProvider } from '@/contexts/OnboardingContext';
 import { PushNotificationsProvider } from '@/contexts/PushNotificationsContext';
-import { RevenueCatProvider } from '@/contexts/RevenueCatContext';
 import * as UserCtx from '@/contexts/UserContext';
 import { getConvexAuthProviderStorageProps } from '@/lib/auth/authStorage';
 import { disposeFeedbackAudioPlayers } from '@/lib/feedback';
@@ -115,16 +114,14 @@ export default function RootLayout() {
             <ActiveBusinessProvider>
               <AppModeProvider>
                 <OnboardingProvider>
-                  <RevenueCatProvider>
-                    <RootErrorBoundary>
-                      <WebAlertHost />
-                      <WebPushLifecycle />
-                      <PwaRuntime />
-                      <WebProductFrame>
-                        <Slot />
-                      </WebProductFrame>
-                    </RootErrorBoundary>
-                  </RevenueCatProvider>
+                  <RootErrorBoundary>
+                    <WebAlertHost />
+                    <WebPushLifecycle />
+                    <PwaRuntime />
+                    <WebProductFrame>
+                      <Slot />
+                    </WebProductFrame>
+                  </RootErrorBoundary>
                 </OnboardingProvider>
               </AppModeProvider>
             </ActiveBusinessProvider>

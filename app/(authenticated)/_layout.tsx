@@ -4,10 +4,11 @@ import {
   Redirect,
   Stack,
   useLocalSearchParams,
+  usePathname,
   useRouter,
   useSegments,
 } from 'expo-router';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 
 import CustomerStampCelebrationHost from '@/components/customer/CustomerStampCelebrationHost';
@@ -30,15 +31,17 @@ import {
 } from '@/lib/deeplink/pendingStaffLink';
 import { resolveAuthenticatedRouteGuard } from '@/lib/navigation/authenticatedRouteGuard';
 import { resolveWebAuthenticatedRouteGuard } from '@/lib/navigation/webAuthenticatedRouteGuard';
-import { isAdditionalBusinessFlow } from '@/lib/onboarding/businessOnboardingFlow';
-import { resolvePreviewModeFromParams } from '@/lib/previewMode';
-import { rtlScreenContentStyle } from '@/lib/rtl';
-import { BUSINESS_ONBOARDING_ROUTES } from '@/lib/onboarding/businessOnboardingFlow';
+import {
+  BUSINESS_ONBOARDING_ROUTES,
+  isAdditionalBusinessFlow,
+} from '@/lib/onboarding/businessOnboardingFlow';
 import {
   getMarketingAcquisition,
   reconcileMarketingAccount,
   startMarketingAcquisition,
 } from '@/lib/onboarding/marketingAcquisition';
+import { resolvePreviewModeFromParams } from '@/lib/previewMode';
+import { rtlScreenContentStyle } from '@/lib/rtl';
 
 export default function AuthenticatedLayout() {
   const { isAuthenticated, isLoading } = useConvexAuth();
@@ -54,6 +57,14 @@ export default function AuthenticatedLayout() {
       flow?: string;
       inviteCode?: string;
     }>();
+  const pathname = usePathname();
+  const webJoinSearch =
+    Platform.OS === 'web' &&
+    pathname === '/join' &&
+    typeof window !== 'undefined'
+      ? window.location.search
+      : '';
+  const [retainedWebJoin, setRetainedWebJoin] = useState('');
   const webRoleRoutingEnabled = isWebRoleRoutingEnabled(Platform.OS);
   // Native preview behavior is unchanged. New Web routes always require auth;
   // query parameters are never permission or rollout controls.
@@ -97,6 +108,7 @@ export default function AuthenticatedLayout() {
   const segmentStrings = (
     Array.isArray(segments) ? segments.filter(Boolean) : []
   ) as string[];
+  const isWalletRoute = segmentStrings.includes('wallet');
   const isMerchantRoute = segmentStrings.includes('merchant');
   const isMerchantOnboardingRoute =
     segmentStrings.includes('merchant') &&
@@ -128,7 +140,7 @@ export default function AuthenticatedLayout() {
       return;
     reconcileMarketingAccount(user._id);
     if (
-      !segmentStrings.includes('wallet') ||
+      !isWalletRoute ||
       user.customerOnboardedAt == null ||
       sessionContext == null ||
       isBusinessOnboardingLoading ||
@@ -150,7 +162,7 @@ export default function AuthenticatedLayout() {
     isBusinessOnboardingLoading,
     isPreviewMode,
     router,
-    segments,
+    isWalletRoute,
     sessionContext,
     user,
   ]);
@@ -262,7 +274,12 @@ export default function AuthenticatedLayout() {
   ]);
 
   useEffect(() => {
-    if (!isAuthenticated && !isPreviewMode && !pendingJoinSaved.current) {
+    if (
+      Platform.OS !== 'web' &&
+      !isAuthenticated &&
+      !isPreviewMode &&
+      !pendingJoinSaved.current
+    ) {
       if (!biz && !ref && !bref) {
         return;
       }
@@ -270,6 +287,44 @@ export default function AuthenticatedLayout() {
       void savePendingJoin({ biz, ref, bref, src, camp });
     }
   }, [isAuthenticated, isPreviewMode, biz, ref, bref, src, camp]);
+
+  // The group layout's local search params are not the cold Web URL's leaf
+  // params. Persist the public join intent before unmounting for sign-in.
+  useEffect(() => {
+    if (
+      !webJoinSearch ||
+      retainedWebJoin === webJoinSearch ||
+      isLoading ||
+      isAuthenticated ||
+      isPreviewMode
+    ) {
+      return;
+    }
+    const query = new URLSearchParams(webJoinSearch);
+    const value = (name: string) => query.get(name) || undefined;
+    let cancelled = false;
+    const markRetained = () => {
+      if (!cancelled) {
+        setRetainedWebJoin(webJoinSearch);
+      }
+    };
+    void savePendingJoin({
+      biz: value('biz'),
+      ref: value('ref'),
+      bref: value('bref'),
+      src: value('src'),
+      camp: value('camp'),
+    }).then(markRetained, markRetained);
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isAuthenticated,
+    isLoading,
+    isPreviewMode,
+    retainedWebJoin,
+    webJoinSearch,
+  ]);
 
   useEffect(() => {
     if (
@@ -285,6 +340,9 @@ export default function AuthenticatedLayout() {
   }, [inviteCode, isAuthenticated, isLoading, isPreviewMode, router]);
 
   if (!isAuthenticated && !isPreviewMode && !isLoading) {
+    if (webJoinSearch && retainedWebJoin !== webJoinSearch) {
+      return <FullScreenLoading />;
+    }
     if (Platform.OS === 'web' && isStaffLinkCode(inviteCode)) {
       return <FullScreenLoading />;
     }

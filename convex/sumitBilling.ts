@@ -9,6 +9,7 @@ import {
   internalQuery,
   type MutationCtx,
   type QueryCtx,
+  query,
 } from './_generated/server';
 import {
   isBusinessPermanentDeletionInProgress,
@@ -48,6 +49,7 @@ import {
   mapVerifiedSumitPaymentEvidence,
   mapVerifiedSumitRefund,
 } from './lib/billing/sumit/mapToCanonical';
+import { inspectSumitProductionReadiness } from './lib/billing/sumit/productionPreflight';
 import {
   buildSumitCancelRecurringBody,
   compareSumitRecurringSnapshot,
@@ -901,6 +903,18 @@ export const getAuthenticatedAdminUser = internalQuery({
       return null;
     }
     return { userId: user._id };
+  },
+});
+
+// Read-only and fully redacted; intentionally not available to merchant staff.
+export const getSUMITProductionReadiness = query({
+  args: {},
+  handler: async (ctx) => {
+    const user = await requireCurrentUser(ctx);
+    if (user.isAdmin !== true) {
+      throw new Error('ADMIN_REQUIRED');
+    }
+    return inspectSumitProductionReadiness(process.env);
   },
 });
 

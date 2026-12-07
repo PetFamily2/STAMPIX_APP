@@ -24,6 +24,19 @@ import type { Id } from '@/convex/_generated/dataModel';
 import { BUSINESS_WEB_TOKENS as TOKENS } from '@/lib/design/businessWebTokens';
 import { flexDirection, rtlBaseText, selfStart } from '@/lib/rtl';
 
+const ACTIVITY_LABELS = {
+  MEMBERSHIP_CREATED: 'נוצרה חברות במועדון',
+  STAMP_ADDED: 'נוספה חותמת',
+  REWARD_REDEEMED: 'מומשה הטבה',
+  REFERRAL_BENEFIT_REDEEMED: 'מומשה הטבת הפניה',
+  STAMP_REVERTED: 'בוטלה חותמת',
+  REWARD_REDEEM_REVERTED: 'בוטל מימוש הטבה',
+  disable_customer_referral_link: 'הושבת קישור הפניית לקוח',
+  disable_business_referral_link: 'הושבת קישור הפניית עסק',
+  revoke_referral_reward: 'בוטלה הטבת הפניה',
+  mark_customer_referral_invalid: 'הפניית לקוח סומנה כלא תקפה',
+} as const;
+
 function formatDate(value: number | null | undefined) {
   if (!value) return '—';
   return new Intl.DateTimeFormat('he-IL', {
@@ -47,6 +60,51 @@ function Field({
           ? '—'
           : String(value)}
       </Text>
+    </View>
+  );
+}
+
+function BusinessActivity({ businessId }: { businessId: Id<'businesses'> }) {
+  const activity = useQuery(api.adminWeb.getBusinessActivity, { businessId });
+  return (
+    <View style={styles.wideCard}>
+      <View style={styles.cardHeader}>
+        <Clock3 color={TOKENS.colors.primary} size={20} />
+        <Text accessibilityRole="header" style={styles.cardTitle}>
+          פעילות אחרונה בעסק
+        </Text>
+      </View>
+      {activity === undefined ? (
+        <Text style={styles.emptyText}>טוען פעילות אחרונה…</Text>
+      ) : !activity?.length ? (
+        <Text style={styles.emptyText}>אין פעילות תפעולית להצגה.</Text>
+      ) : (
+        <>
+          <Text style={styles.emptyText}>
+            עד 20 פעולות שמורות, ללא פרטי לקוחות.
+          </Text>
+          {activity.map((entry, index) => (
+            <View
+              key={`${entry.kind}:${entry.at}:${index}`}
+              style={styles.eventRow}
+            >
+              <View style={styles.eventMain}>
+                <Text style={styles.eventTitle}>
+                  {ACTIVITY_LABELS[entry.kind]}
+                </Text>
+                <Text style={styles.activityMeta}>
+                  {formatDate(entry.at)}
+                  {entry.actor === 'business_team'
+                    ? ' · צוות העסק'
+                    : entry.actor === 'system_admin'
+                      ? ' · אדמין מערכת'
+                      : ''}
+                </Text>
+              </View>
+            </View>
+          ))}
+        </>
+      )}
     </View>
   );
 }
@@ -206,6 +264,8 @@ export function AdminBusinessDetail({
           <Field label="עובדים פעילים" value={detail.team.staff} />
         </View>
       </View>
+
+      <BusinessActivity businessId={businessId} />
 
       <View style={styles.wideCard}>
         <View style={styles.cardHeader}>
@@ -390,6 +450,12 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   eventMeta: {
+    color: TOKENS.colors.textMuted,
+    fontSize: 11,
+    marginTop: 4,
+  },
+  activityMeta: {
+    ...rtlBaseText,
     color: TOKENS.colors.textMuted,
     fontSize: 11,
     marginTop: 4,

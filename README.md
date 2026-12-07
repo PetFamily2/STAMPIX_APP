@@ -8,13 +8,12 @@ StampAix is an Expo + React Native + Convex mobile app for customer loyalty and 
 Native iOS and Android are a consumption and companion app. They show the current plan, status, usage, and which plan includes a locked capability. They do not sell subscriptions.
 Business Web purchases and manages subscriptions through SUMIT at `/business/billing`.
 Convex is the entitlement authority.
-RevenueCat remains dormant rollback infrastructure. Setup notes stay in `docs/REVENUECAT_SETUP.md`.
+The active client does not ship RevenueCat. Historical provider records and legacy webhook handling are retained pending an authorized retirement check. Historical notes: `docs/REVENUECAT_SETUP.md`.
 
 ## Stack
 - Expo Router
 - Convex (database + auth + server logic)
 - SUMIT on Business Web for subscription purchase
-- RevenueCat dormant rollback only
 - RTL-first UI (Hebrew-focused)
 
 ## Quick start
@@ -49,15 +48,6 @@ Recommended Convex variables:
 
 Development-only compatibility Convex variable:
 - `EXPO_PUBLIC_CONVEX_URL`
-
-RevenueCat rollback variables:
-- `EXPO_PUBLIC_REVENUECAT_APPLE_API_KEY_DEV`
-- `EXPO_PUBLIC_REVENUECAT_APPLE_API_KEY_PROD`
-- `EXPO_PUBLIC_REVENUECAT_GOOGLE_API_KEY_DEV`
-- `EXPO_PUBLIC_REVENUECAT_GOOGLE_API_KEY_PROD`
-- development-only compatibility values:
-  - `EXPO_PUBLIC_REVENUECAT_APPLE_API_KEY`
-  - `EXPO_PUBLIC_REVENUECAT_GOOGLE_API_KEY`
 
 ## Checks
 ```bash

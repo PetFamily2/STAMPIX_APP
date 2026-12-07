@@ -23,7 +23,7 @@ only. No Native build or submission is part of this work.
 - Synthetic password accounts are permanently denied, even with legacy QA flags.
   The old QA bookmark redirects to ordinary sign-in; scanner test injection is removed.
 - CI provisions no database and seeds no synthetic accounts. It verifies the changed
-  application and Native contracts, selects only the exact existing DEV database using
+  application Web/PWA contracts, selects only the exact existing DEV database using
   existing deployment access, validates its schema, syncs the backend and hosts the same source.
 - The existing integration key is scoped to backend deployment. Its permissions are
   preserved; server provider values and table data are not read with that key. Existing
@@ -44,10 +44,10 @@ block the app. Installation consent and physical-device verification remain brow
 
 ## Validation and acceptance
 
-Local TypeScript, changed-file Biome and protected Native/RTL contracts were checked.
+Local TypeScript, changed-file Biome and Web/RTL contracts are checked.
 The repository-wide Biome baseline still has pre-existing debt; this change does not
-claim the global formatting gate passed. GitHub runs the full test suite and Web/iOS/Android
-JavaScript exports for this changed app revision before the shared deployment.
+claim the global formatting gate passed. GitHub runs the full test suite and a Web/PWA export for this app revision
+before shared deployment. No native artifact or store submission is produced.
 
 Deployment is not ordinary-user acceptance. Evidence must identify the exact shared
 backend and hosted revision. The original account's wallet/history and each role's actual

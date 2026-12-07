@@ -42,12 +42,16 @@ import {
   getBusinessOnboardingTotalSteps,
   withBusinessOnboardingFlow,
 } from '@/lib/onboarding/businessOnboardingFlow';
-import { useBusinessOnboardingDraftPersistence } from '@/lib/onboarding/useBusinessOnboardingDraftPersistence';
+import {
+  clearCanonicalWebReferral,
+  readCanonicalWebReferral,
+} from '@/lib/onboarding/canonicalWebReferral';
 import {
   getMarketingAcquisition,
   MARKETING_ACTIVATION_ROUTE,
   updateMarketingAcquisition,
 } from '@/lib/onboarding/marketingAcquisition';
+import { useBusinessOnboardingDraftPersistence } from '@/lib/onboarding/useBusinessOnboardingDraftPersistence';
 import { alignItems, flexDirection } from '@/lib/rtl';
 
 const TEXT = {
@@ -293,13 +297,22 @@ export default function CreateBusinessScreen() {
         externalId: resolvedExternalId,
       }));
 
+      const canonicalReferral =
+        Platform.OS === 'web' &&
+        user &&
+        !marketing &&
+        !businessId &&
+        (!flow || flow === 'default')
+          ? readCanonicalWebReferral(user._id)
+          : null;
       const result = await createOrResumeBusinessOnboarding({
         existingBusinessId: businessId ?? undefined,
         name: businessName,
         externalId: resolvedExternalId,
         logoUrl: businessDraft.logoUrl,
         colors: businessDraft.colors,
-        businessReferralCode: businessReferralCode || undefined,
+        businessReferralCode:
+          canonicalReferral || businessReferralCode || undefined,
         shortDescription,
         businessPhone,
         serviceTypes,
@@ -325,6 +338,7 @@ export default function CreateBusinessScreen() {
         streetNumber: validSelectedAddress.streetNumber,
       });
 
+      if (canonicalReferral && user) clearCanonicalWebReferral(user._id);
       const returnedBusinessId = result.businessId as Id<'businesses'>;
       setBusinessId(returnedBusinessId);
       try {

@@ -57,13 +57,13 @@ jobs:
       - name: Rendered editor scenarios
         if: always()
         run: bun scripts/verify-stage2-rendered.jsx
-      - name: Web Android iOS JavaScript export
+      - name: Web and PWA JavaScript export
         if: always()
         env:
           EXPO_PUBLIC_APP_ENV: preview
           EXPO_PUBLIC_WEB_ROLE_ROUTING: 'true'
           EXPO_PUBLIC_PWA_ENABLED: 'true'
-        run: bunx expo export --platform all --output-dir ${{ runner.temp }}/stage2-js-export --max-workers 2
+        run: bunx expo export --platform web --output-dir ${{ runner.temp }}/stage2-js-export --max-workers 2
       - name: Full repository lint (report legacy findings)
         if: always()
         continue-on-error: true

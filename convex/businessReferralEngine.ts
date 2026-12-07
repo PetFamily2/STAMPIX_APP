@@ -22,7 +22,6 @@ import {
   resolveRewardEligibility,
   walletMonthsFromRewards,
 } from './lib/referrals/qualification';
-import { selectRedemptionProvider } from './lib/referrals/redemptionProvider';
 import { runRegisteredHandler } from './lib/runRegisteredHandler';
 import { sendPushNotificationToUser } from './pushNotifications';
 
@@ -682,94 +681,12 @@ export const prepareReferralRewardRedemption = mutation({
     ) {
       throw new Error('REWARD_NOT_REDEEMABLE');
     }
-    const billing = await getBillingAccountForBusiness(ctx, businessId);
-    const beneficiaryPeriods = await ctx.db
-      .query('businessPaidServicePeriods')
-      .withIndex('by_businessId', (q: any) => q.eq('businessId', businessId))
-      .collect();
-    const eligibility = resolveRewardEligibility({
-      rewardType: reward.rewardType,
-      beneficiaryPeriod:
-        billing?.billingPeriod === 'yearly' ? 'yearly' : 'monthly',
-      beneficiaryPaidMonths: countCompletedMonthlyPaidPeriods(
-        beneficiaryPeriods,
-        Date.now()
-      ),
-      currentPeriodEndAt: billing?.currentPeriodEndAt ?? null,
-      earnedAt: reward.earnedAt ?? Date.now(),
-    });
-    if (!eligibility.canRedeem) {
-      return {
-        canRedeem: false,
-        provider: store,
-        code: 'NOT_YET_ELIGIBLE',
-        message:
-          billing?.billingPeriod === 'yearly'
-            ? 'ההטבה תמומש בסוף תקופת המנוי השנתית'
-            : 'ההטבה תהיה זמינה למימוש אחרי שישה חודשי מנוי בתשלום',
-      };
-    }
-    const provider = selectRedemptionProvider(store, {
-      googleSecretApiKey: process.env.REVENUECAT_SECRET_API_KEY ?? null,
-    });
-    const prepared = provider.canRedeem({
-      months: reward.rewardMonths,
-      hasActivePaidSubscription:
-        billing?.hasProviderEvidence === true &&
-        (billing.status === 'active' || billing.status === 'canceled'),
-      storeProductId: billing?.providerProductId,
-    });
-    if (prepared.canRedeem !== true) {
-      return prepared;
-    }
-    if (store === 'google' && prepared.mode === 'defer') {
-      await ctx.db.patch(rewardId, {
-        status: 'redeeming',
-        updatedAt: Date.now(),
-      });
-      const applied = await provider.apply({
-        months: reward.rewardMonths,
-        providerAppUserId: billing?.providerAppUserId ?? '',
-        productId: billing?.providerProductId,
-        idempotencyKey: `redeem:${String(rewardId)}`,
-      });
-      if (!applied.ok) {
-        await ctx.db.patch(rewardId, {
-          status: 'redeemable',
-          updatedAt: Date.now(),
-        });
-        return {
-          canRedeem: false,
-          provider: 'google',
-          code: applied.failureCode ?? 'GOOGLE_DEFER_FAILED',
-          message: 'לא הצלחנו להפעיל את ההטבה כרגע',
-        };
-      }
-      await ctx.db.patch(rewardId, {
-        status: 'redeemed',
-        redeemedAt: Date.now(),
-        updatedAt: Date.now(),
-      });
-      await ctx.db.insert('businessReferralRewardRedemptions', {
-        rewardId,
-        beneficiaryBusinessId: businessId,
-        provider: 'google',
-        monthsRequested: reward.rewardMonths,
-        monthsConfirmed: applied.monthsConfirmed,
-        status: 'confirmed',
-        idempotencyKey: `redeem:${String(rewardId)}`,
-        providerRequestFingerprint: applied.requestFingerprint,
-        newPeriodEndAt: applied.newPeriodEndAt,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      });
-      return {
-        ...prepared,
-        applied: true,
-        newPeriodEndAt: applied.newPeriodEndAt,
-      };
-    }
-    return prepared;
+    return {
+      canRedeem: false,
+      provider: store,
+      code: 'STORE_REDEMPTION_RETIRED',
+      message: 'מימוש דרך חנויות האפליקציות אינו זמין',
+    };
   },
 });
 
@@ -807,26 +724,7 @@ export const confirmReferralRewardRedemption = mutation({
     ) {
       return { ok: true, duplicate: true };
     }
-    const now = Date.now();
-    await ctx.db.patch(args.rewardId, {
-      status: 'redeemed',
-      redeemedAt: now,
-      providerRedemptionId: args.providerRedemptionId,
-      updatedAt: now,
-    });
-    await ctx.db.insert('businessReferralRewardRedemptions', {
-      rewardId: args.rewardId,
-      beneficiaryBusinessId: args.businessId,
-      provider: 'revenuecat',
-      monthsRequested: reward.rewardMonths,
-      monthsConfirmed: args.monthsConfirmed,
-      status: 'confirmed',
-      idempotencyKey,
-      newPeriodEndAt: args.newPeriodEndAt,
-      createdAt: now,
-      updatedAt: now,
-    });
-    return { ok: true, duplicate: false };
+    throw new Error('STORE_REDEMPTION_RETIRED');
   },
 });
 

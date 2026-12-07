@@ -40,21 +40,7 @@ EXPO_PUBLIC_CONVEX_URL="https://your-convex.convex.cloud"
 Production builds require `EXPO_PUBLIC_CONVEX_URL_PROD` and never use the
 compatibility fallback.
 
-Optional RevenueCat rollback variables. The launch app does not use these for native purchase:
-```env
-EXPO_PUBLIC_PAYMENT_SYSTEM_ENABLED="true"
-EXPO_PUBLIC_MOCK_PAYMENTS="false"
-EXPO_PUBLIC_REVENUECAT_APPLE_API_KEY_DEV="appl_..."
-EXPO_PUBLIC_REVENUECAT_APPLE_API_KEY_PROD="appl_..."
-EXPO_PUBLIC_REVENUECAT_GOOGLE_API_KEY_DEV="goog_..."
-EXPO_PUBLIC_REVENUECAT_GOOGLE_API_KEY_PROD="goog_..."
-EXPO_PUBLIC_RC_PACKAGE_PRO_MONTHLY="pro_monthly"
-EXPO_PUBLIC_RC_PACKAGE_PRO_YEARLY="pro_yearly"
-EXPO_PUBLIC_RC_PACKAGE_PREMIUM_MONTHLY="premium_monthly"
-EXPO_PUBLIC_RC_PACKAGE_PREMIUM_YEARLY="premium_yearly"
-```
-
-Launch billing is Business Web through SUMIT. See `docs/SUMIT_BILLING_FOUNDATION.md`. RevenueCat rollback details live in `docs/REVENUECAT_SETUP.md`.
+Launch billing is Business Web through SUMIT. See `docs/SUMIT_BILLING_FOUNDATION.md`. The active client needs no RevenueCat variables.
 
 Optional legal and public integration variables:
 ```env

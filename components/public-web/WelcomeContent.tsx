@@ -1,4 +1,4 @@
-import type { MouseEvent } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 
 /** Public copy only. The exported document and client route share this markup. */
 export const welcomeStyles = `
@@ -11,13 +11,18 @@ export const welcomeStyles = `
 
 type Props = {
   manualQa?: boolean;
+  afterEntry?: ReactNode;
   onNavigate?: (
     event: MouseEvent<HTMLAnchorElement>,
     href: '/sign-in' | '/sign-up' | '/preview-qa'
   ) => void;
 };
 
-export function WelcomeContent({ onNavigate, manualQa = false }: Props) {
+export function WelcomeContent({
+  onNavigate,
+  manualQa = false,
+  afterEntry,
+}: Props) {
   return (
     <>
       <style>{welcomeStyles}</style>
@@ -102,6 +107,7 @@ export function WelcomeContent({ onNavigate, manualQa = false }: Props) {
             </a>
           </div>
         </nav>
+        {afterEntry}
       </main>
     </>
   );
