@@ -231,7 +231,7 @@
     "file": "convex/referrals.ts",
     "line": 2386,
     "owner": "[\n      customerLinks,\n      businessLinks,\n      customerReferrals,\n      rewards,\n      businessReferrals,\n    ]",
-    "expression": "adminSearchReferralRecords rejects its legacy array contract after authorization",
+    "expression": "adminSearchReferralRecords bounds its legacy array contract and rejects inconclusive results after authorization",
     "review": {
       "classification": "fixed_and_tested",
       "decision": "Current search pages globally by updatedAt and preserves reachable substring matches. The legacy array endpoint preserves the original limit and returns only proven complete results from a bounded prefix. An inconclusive search still requires a compatible client update.",
@@ -243,7 +243,7 @@
     "file": "convex/referrals.ts",
     "line": 2386,
     "owner": "[\n      customerLinks,\n      businessLinks,\n      customerReferrals,\n      rewards,\n      businessReferrals,\n    ]",
-    "expression": "adminSearchReferralRecords rejects its legacy array contract after authorization",
+    "expression": "adminSearchReferralRecords bounds its legacy array contract and rejects inconclusive results after authorization",
     "review": {
       "classification": "fixed_and_tested",
       "decision": "Current search pages globally by updatedAt and preserves reachable substring matches. The legacy array endpoint preserves the original limit and returns only proven complete results from a bounded prefix. An inconclusive search still requires a compatible client update.",
@@ -255,7 +255,7 @@
     "file": "convex/referrals.ts",
     "line": 2386,
     "owner": "[\n      customerLinks,\n      businessLinks,\n      customerReferrals,\n      rewards,\n      businessReferrals,\n    ]",
-    "expression": "adminSearchReferralRecords rejects its legacy array contract after authorization",
+    "expression": "adminSearchReferralRecords bounds its legacy array contract and rejects inconclusive results after authorization",
     "review": {
       "classification": "fixed_and_tested",
       "decision": "Current search pages globally by updatedAt and preserves reachable substring matches. The legacy array endpoint preserves the original limit and returns only proven complete results from a bounded prefix. An inconclusive search still requires a compatible client update.",
@@ -267,7 +267,7 @@
     "file": "convex/referrals.ts",
     "line": 2386,
     "owner": "[\n      customerLinks,\n      businessLinks,\n      customerReferrals,\n      rewards,\n      businessReferrals,\n    ]",
-    "expression": "adminSearchReferralRecords rejects its legacy array contract after authorization",
+    "expression": "adminSearchReferralRecords bounds its legacy array contract and rejects inconclusive results after authorization",
     "review": {
       "classification": "fixed_and_tested",
       "decision": "Current search pages globally by updatedAt and preserves reachable substring matches. The legacy array endpoint preserves the original limit and returns only proven complete results from a bounded prefix. An inconclusive search still requires a compatible client update.",
@@ -279,7 +279,7 @@
     "file": "convex/referrals.ts",
     "line": 2386,
     "owner": "[\n      customerLinks,\n      businessLinks,\n      customerReferrals,\n      rewards,\n      businessReferrals,\n    ]",
-    "expression": "adminSearchReferralRecords rejects its legacy array contract after authorization",
+    "expression": "adminSearchReferralRecords bounds its legacy array contract and rejects inconclusive results after authorization",
     "review": {
       "classification": "fixed_and_tested",
       "decision": "Current search pages globally by updatedAt and preserves reachable substring matches. The legacy array endpoint preserves the original limit and returns only proven complete results from a bounded prefix. An inconclusive search still requires a compatible client update.",

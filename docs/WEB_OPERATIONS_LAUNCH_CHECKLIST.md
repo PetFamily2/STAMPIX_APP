@@ -1,6 +1,10 @@
 # Web + operations launch checklist
 
-Last updated: 2026-11-11. Current execution evidence: [release hardening ledger](audits/RELEASE_HARDENING_EXECUTION_20261111.md). This checklist is not launch approval.
+Active checkpoint: 2026-12-07. See [rejections and rechecks](LAUNCH_QA_REJECTIONS.md) and [Issue #19](https://github.com/PetFamily2/STAMPIX_APP/issues/19). The sections below describe engineering scope, not proof of publication or authorization to charge.
+
+- The public marketing origin is on its existing Vercel project. The application QA build is an independent Cloudflare Pages Preview, not a production app or rollback target.
+- Keep the website entry simple: general sign-in with server-authorized role routing, separate pricing/business acquisition, and direct restricted platform-admin entry. Keep existing QR/deep-link intent across sign-in. Do not point the live site at QA.
+- The commercial business host, production rollback, and SUMIT recurring terminal/lifecycle have not been accepted. Engineering progress in PR #21 does not open registration or billing.
 
 ## Implemented on the launch branches
 
@@ -22,9 +26,8 @@ Last updated: 2026-11-11. Current execution evidence: [release hardening ledger]
 These require account/domain/provider access and are not completed by source
 code alone:
 
-- Make `stampaix.com` the direct canonical Cloudflare marketing domain and redirect
-  `www.stampaix.com` to it.
-- Configure `business.stampaix.com` as the single application HTTPS origin on the existing Cloudflare account. No new paid hosting service; no Production DNS changes without explicit approval.
+- Preserve the existing Vercel marketing project and apex HTTPS canonical redirect.
+- Establish and verify the approved production target for `business.stampaix.com` before changing DNS. Do not promote the QA Preview as production.
 - Configure `SUMIT_WEB_ORIGIN`.
 - Configure all six SUMIT hosted product success/cancel destinations.
 - Verify Search Console ownership for the final canonical domain.

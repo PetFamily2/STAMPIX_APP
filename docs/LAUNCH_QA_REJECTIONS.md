@@ -18,7 +18,7 @@
 | Offline and reconnect | Verified on Android and iPhone | `113765b`; do not repeat unless a Worker/hosting change invalidates it. |
 | Wallet messages and daily pricing | Code integrated in `d0d4206` / `e3f6e9b` | Do not confuse app evidence with publishing the public landing page. |
 | A02 / A03 · campaigns and Web Push | Batching and outbox code present; runtime acceptance partial | Use existing isolated 10,001-member evidence. Verify remaining hosted parity, provider unknown outcome and registered phone delivery. |
-| A04 · admin search | Index fix `9808d21`; legacy and role acceptance open | Use authorized QA admin to test older records, pagination and permissions; document legacy-client retirement separately. |
+| A04 · admin search | Index fix `9808d21`; legacy and role acceptance open | The referral UI now distinguishes a sparse page from a completed empty search. Run hosted QA with an authorized admin; use the legacy-client retirement plan separately. |
 | A05 · H3 | Compatibility path retained | Prove backfill completeness and boundary/density results before retiring fallback. |
 | A06 · forms | Reconstructed safeguards present | Verify two live sessions, business switch and PWA refresh; preserve older client behavior until an approved rollout. |
 | A07 · original review decisions | Historical ledger mapped; individual closure not inferred | See [73-site review](audits/STAGE2_COLLECT_REVIEW.md) and [form inventory](audits/STAGE2_FORM_INVENTORY.md). Preserve the IDs and update only with concrete evidence. |
