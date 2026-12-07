@@ -402,6 +402,7 @@ async function resolveShadowParityV1(
     const audienceCount = Number(inactiveFact.value.count);
     const decisionCount = Number(decision?.decision?.count);
     if (
+      inactiveFact.value.activeWinbackConfigured === true ||
       !Number.isFinite(audienceCount) ||
       audienceCount < 1 ||
       !Number.isInteger(audienceCount) ||

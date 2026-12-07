@@ -12,13 +12,16 @@ export default function WebWelcomeScreen() {
     <WelcomeContent
       manualQa={isManualQaClientEnabled()}
       onNavigate={(event, href) => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
           return;
-        event.preventDefault();
+        }
         if (href === '/sign-up') {
+          // Keep the native link working in the installed PWA, even if SPA navigation stalls.
           trackContinue();
           completeStep();
+          return;
         }
+        event.preventDefault();
         router.push(href);
       }}
     />

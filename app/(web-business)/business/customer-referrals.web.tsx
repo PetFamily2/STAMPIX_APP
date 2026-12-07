@@ -1,4 +1,4 @@
-import Editor from '@/components/business-web/BusinessReferralSettings.web';
+import Editor from '@/components/business-web/BusinessReferralSettings';
 import { WebManagementSurface } from '@/components/business-web/WebManagementSurface';
 import { WEB_REFERRAL_DESTINATIONS } from '@/lib/navigation/referralSettingsDestinations';
 export default function CustomerReferrals() {

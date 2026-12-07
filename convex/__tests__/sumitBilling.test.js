@@ -40,6 +40,7 @@ import {
   applyVerifiedSUMITRefundRecord,
   createSUMITCheckout,
   createSUMITCheckoutRecord,
+  prepareSUMITCheckout,
   reconcileSUMITBilling,
   reconcileSUMITBillingInternal,
   refundSUMITPayment,
@@ -62,6 +63,7 @@ function createMockCtx(initial = {}) {
   const tableNames = [
     'businesses',
     'users',
+    'businessStaff',
     'businessBillingAccounts',
     'businessPaidServicePeriods',
     'businessReferralRelationships',
@@ -463,6 +465,71 @@ describe('SUMIT server authority and hosted checkout', () => {
       'SUMIT_ACTIVE_SUBSCRIPTION_EXISTS'
     );
     expect(ctx.rows('sumitCheckoutIntents')).toHaveLength(0);
+  });
+
+  test.each([
+    ['production', { SUMIT_ENV: 'production' }, 'SUMIT_PRODUCTION_NOT_ENABLED'],
+    [
+      'test missing product mapping',
+      { SUMIT_PRODUCTS_JSON: undefined },
+      'SUMIT_CONFIG_MISSING',
+    ],
+    ['invalid setting', { SUMIT_ENV: 'unknown' }, 'SUMIT_ENV_INVALID'],
+  ])('checkout in %s is rejected before any billing writes', async (_label, overrides, code) => {
+    const original = Object.fromEntries(
+      SUMIT_SERVER_ENV_NAMES.map((key) => [key, process.env[key]])
+    );
+    const config = sumitEnv(overrides);
+    const ctx = createMockCtx({
+      businesses: [business()],
+      users: [{ _id: OWNER_ID }],
+      businessStaff: [
+        {
+          _id: 'staff_sumit_owner',
+          businessId: BUSINESS_ID,
+          userId: OWNER_ID,
+          staffRole: 'owner',
+          status: 'active',
+        },
+      ],
+    });
+    ctx.auth = {
+      getUserIdentity: async () => ({ subject: `${OWNER_ID}|session` }),
+    };
+    try {
+      for (const key of SUMIT_SERVER_ENV_NAMES) {
+        if (config[key] === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = config[key];
+        }
+      }
+      const args = {
+        businessId: BUSINESS_ID,
+        plan: 'starter',
+        billingPeriod: 'monthly',
+      };
+      const result = await runRegisteredHandler(
+        createSUMITCheckout,
+        {
+          runMutation: async (_fn, input) =>
+            runRegisteredHandler(prepareSUMITCheckout, ctx, input),
+        },
+        args
+      );
+      expect(result).toEqual({ ok: false, hosted: false, code });
+      expect(ctx.rows('sumitCheckoutIntents')).toHaveLength(0);
+      expect(ctx.rows('businessBillingAccounts')).toHaveLength(0);
+      expect(ctx.rows('sumitProviderEvents')).toHaveLength(0);
+    } finally {
+      for (const key of SUMIT_SERVER_ENV_NAMES) {
+        if (original[key] === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = original[key];
+        }
+      }
+    }
   });
 
   test('direct public action call returns the stable active-subscription code', async () => {

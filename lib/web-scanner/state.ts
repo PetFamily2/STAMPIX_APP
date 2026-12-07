@@ -38,7 +38,12 @@ export function scannerReducer(
 ): ScannerState {
   switch (event.type) {
     case 'status':
-      return { ...state, status: event.status };
+      // A resumed scan must be able to lock on the next customer. Keeping the
+      // previous metadata made the reducer drop that decode while the camera
+      // preview stayed open.
+      return event.status === 'scanning'
+        ? { ...state, status: event.status, result: undefined }
+        : { ...state, status: event.status };
     case 'reset':
       return { ...state, status: 'idle', result: undefined };
     case 'decoded':

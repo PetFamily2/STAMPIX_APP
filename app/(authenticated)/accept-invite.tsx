@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -15,8 +16,13 @@ import {
 } from 'react-native-safe-area-context';
 import { StandaloneBackTitleHeader } from '@/components/StandaloneBackTitleHeader';
 import StickyScrollHeader from '@/components/StickyScrollHeader';
+import { ActionButton } from '@/components/ui/ActionButton';
 import { useSessionContext } from '@/contexts/UserContext';
 import { api } from '@/convex/_generated/api';
+import {
+  clearPendingStaffLink,
+  isStaffLinkCode,
+} from '@/lib/deeplink/pendingStaffLink';
 import { webClassName } from '@/lib/design/webProductChrome';
 import { safeBack } from '@/lib/navigation';
 import { CUSTOMER_BACK_FALLBACKS } from '@/lib/navigation/customerRoutes';
@@ -57,6 +63,10 @@ export default function AcceptInviteScreen() {
   }>();
   const sessionContext = useSessionContext();
   const acceptStaffInvite = useMutation(api.business.acceptStaffInvite);
+  const requestStaffLinkInvite = useMutation(
+    api.business.requestStaffLinkInvite
+  );
+  const [requested, setRequested] = useState(false);
 
   const [manualCode, setManualCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -64,14 +74,16 @@ export default function AcceptInviteScreen() {
 
   const pendingInvites = sessionContext?.pendingInvites ?? [];
   const hasParamCode = Boolean(paramCode?.trim());
+  const isLink = isStaffLinkCode(paramCode);
   const hasPendingInvite = pendingInvites.length > 0;
   const showPendingInviteCard = hasPendingInvite && !hasParamCode;
-  const showManualCodeCard = !hasPendingInvite || hasParamCode;
+  const showManualCodeCard = (!hasPendingInvite || hasParamCode) && !isLink;
   const effectiveCode =
     (paramCode ?? manualCode).trim() || pendingInvites[0]?.inviteCode;
 
   useEffect(() => {
     if (paramCode?.trim()) {
+      if (isStaffLinkCode(paramCode)) clearPendingStaffLink();
       setManualCode(paramCode.trim());
     }
   }, [paramCode]);
@@ -86,6 +98,15 @@ export default function AcceptInviteScreen() {
     setError(null);
     setBusy(true);
     try {
+      if (isStaffLinkCode(code)) {
+        const result = await requestStaffLinkInvite({ inviteCode: code });
+        if (result.status === 'approved') {
+          router.replace(nextRouteByStaffRole(result.staffRole ?? null));
+        } else {
+          setRequested(true);
+        }
+        return;
+      }
       const result = await acceptStaffInvite({ inviteCode: code });
       router.replace(nextRouteByStaffRole(result?.staffRole ?? null));
     } catch (e) {
@@ -117,6 +138,7 @@ export default function AcceptInviteScreen() {
                 fontSize: 24,
                 fontWeight: '700',
                 color: '#111827',
+                ...(Platform.OS === 'web' ? { fontFamily: 'Heebo' } : null),
                 textAlign: 'right',
               }}
             />
@@ -124,14 +146,62 @@ export default function AcceptInviteScreen() {
         </StickyScrollHeader>
 
         <View className="px-6">
+          {isLink ? (
+            <View className="mt-6 rounded-2xl border border-zinc-200 bg-white p-4">
+              <Text
+                style={
+                  Platform.OS === 'web' ? { fontFamily: 'Heebo' } : undefined
+                }
+                className={`text-base font-semibold text-gray-900 ${tw.textStart}`}
+              >
+                {requested ? 'הבקשה ממתינה לאישור' : 'הזמנה להצטרף לצוות'}
+              </Text>
+              <Text
+                style={
+                  Platform.OS === 'web' ? { fontFamily: 'Heebo' } : undefined
+                }
+                className={`mt-2 text-sm text-gray-600 ${tw.textStart}`}
+              >
+                {requested
+                  ? 'לאחר אישור בעל העסק תוכלו להיכנס לעסק.'
+                  : 'אשרו בקשת הצטרפות עם החשבון המחובר.'}
+              </Text>
+              {error ? (
+                <Text
+                  style={
+                    Platform.OS === 'web' ? { fontFamily: 'Heebo' } : undefined
+                  }
+                  className={`mt-2 text-sm text-rose-600 ${tw.textStart}`}
+                >
+                  {error}
+                </Text>
+              ) : null}
+              <View className="mt-4">
+                <ActionButton
+                  label={requested ? 'בדיקת אישור וכניסה' : 'בקשת הצטרפות'}
+                  loading={busy}
+                  onPress={handleAccept}
+                  fullWidth={true}
+                />
+              </View>
+            </View>
+          ) : null}
           {showPendingInviteCard && (
             <View className="mt-6 rounded-2xl border border-blue-200 bg-blue-50 p-4">
               <Text
+                style={
+                  Platform.OS === 'web' ? { fontFamily: 'Heebo' } : undefined
+                }
                 className={`text-xs font-semibold text-blue-800 ${tw.textStart}`}
               >
                 {TEXT.pendingInviteTitle}
               </Text>
-              <Text className={`text-sm text-blue-700 mt-1 ${tw.textStart}`}>
+              <Text
+                style={
+                  Platform.OS === 'web' ? { fontFamily: 'Heebo' } : undefined
+                }
+                className={`text-sm text-blue-700 mt-1 ${tw.textStart}`}
+              >
                 {TEXT.pendingInviteSubtitle} {pendingInvites[0].businessName}
               </Text>
               <Pressable
@@ -168,14 +238,26 @@ export default function AcceptInviteScreen() {
                   {busy ? (
                     <ActivityIndicator color="#fff" size="small" />
                   ) : (
-                    <Text className="text-sm font-bold text-white">
+                    <Text
+                      style={
+                        Platform.OS === 'web'
+                          ? { fontFamily: 'Heebo' }
+                          : undefined
+                      }
+                      className="text-sm font-bold text-white"
+                    >
                       {TEXT.accept}
                     </Text>
                   )}
                 </View>
               </Pressable>
               {error && (
-                <Text className={`mt-3 text-sm text-rose-600 ${tw.textStart}`}>
+                <Text
+                  style={
+                    Platform.OS === 'web' ? { fontFamily: 'Heebo' } : undefined
+                  }
+                  className={`mt-3 text-sm text-rose-600 ${tw.textStart}`}
+                >
                   {error}
                 </Text>
               )}
@@ -185,6 +267,9 @@ export default function AcceptInviteScreen() {
           {showManualCodeCard ? (
             <View className="mt-6 rounded-2xl border border-zinc-200 bg-white p-4">
               <Text
+                style={
+                  Platform.OS === 'web' ? { fontFamily: 'Heebo' } : undefined
+                }
                 className={`text-xs font-semibold text-zinc-500 ${tw.textStart}`}
               >
                 קוד הזמנה
@@ -201,10 +286,18 @@ export default function AcceptInviteScreen() {
                 autoCorrect={false}
                 editable={!busy}
                 className="mt-2 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-center text-base text-gray-900"
-                style={{ writingDirection: 'auto' }}
+                style={{
+                  writingDirection: 'auto',
+                  ...(Platform.OS === 'web' ? { fontFamily: 'Heebo' } : null),
+                }}
               />
               {error && (
-                <Text className={`mt-2 text-sm text-rose-600 ${tw.textStart}`}>
+                <Text
+                  style={
+                    Platform.OS === 'web' ? { fontFamily: 'Heebo' } : undefined
+                  }
+                  className={`mt-2 text-sm text-rose-600 ${tw.textStart}`}
+                >
                   {error}
                 </Text>
               )}
@@ -227,6 +320,11 @@ export default function AcceptInviteScreen() {
                     <ActivityIndicator color="#fff" />
                   ) : (
                     <Text
+                      style={
+                        Platform.OS === 'web'
+                          ? { fontFamily: 'Heebo' }
+                          : undefined
+                      }
                       className={`text-sm font-bold ${canAccept ? 'text-white' : 'text-zinc-500'}`}
                     >
                       {TEXT.accept}

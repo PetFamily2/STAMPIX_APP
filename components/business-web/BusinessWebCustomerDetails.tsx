@@ -1,7 +1,7 @@
 import { useQuery } from 'convex/react';
-import { type Href, useRouter } from 'expo-router';
-import { Component, type ReactNode, useState } from 'react';
-import { Linking, Modal, ScrollView, StyleSheet, View } from 'react-native';
+import { Component, type ReactNode } from 'react';
+import { Modal, ScrollView, StyleSheet, View } from 'react-native';
+import { BusinessWebProductOffers } from './BusinessWebProductOffers';
 import { BusinessWebDialog } from '@/components/business-web/BusinessWebDialog';
 import { LoyaltyCardClassic } from '@/components/loyalty/LoyaltyCardClassic';
 import { PwaButton } from '@/components/pwa-ui/PwaButton';
@@ -10,10 +10,7 @@ import { normalizeStampShape } from '@/constants/stampOptions';
 import { api } from '@/convex/_generated/api';
 import type { Id } from '@/convex/_generated/dataModel';
 import { useActiveBusiness } from '@/hooks/useActiveBusiness';
-import {
-  webCustomerGuidance,
-  webCustomerStateLabel,
-} from '@/lib/customers/webCustomerGuidance';
+import { webCustomerStateLabel } from '@/lib/customers/webCustomerGuidance';
 import { BUSINESS_WEB_TOKENS as TOKENS } from '@/lib/design/businessWebTokens';
 import { rtlBaseText } from '@/lib/rtl';
 
@@ -34,7 +31,10 @@ export function BusinessWebCustomerDetails(props: Props) {
           maxWidth={680}
         >
           <DetailsErrorBoundary>
-            <CustomerDetailsContent {...props} />
+            <CustomerDetailsContent
+              key={`${props.businessId}:${props.customerUserId}`}
+              {...props}
+            />
           </DetailsErrorBoundary>
         </BusinessWebDialog>
       </View>
@@ -45,16 +45,17 @@ export function BusinessWebCustomerDetails(props: Props) {
 function CustomerDetailsContent({
   businessId,
   customerUserId,
-  onClose,
 }: Props) {
-  const router = useRouter();
   const card = useQuery(api.customerCards.getBusinessCustomerCard, {
     businessId,
     customerUserId,
     limit: 30,
   });
   const { activeBusiness } = useActiveBusiness();
-  const [contactError, setContactError] = useState('');
+  const business =
+    String(activeBusiness?.businessId) === String(businessId)
+      ? activeBusiness
+      : null;
   if (card === undefined) {
     return (
       <Text style={styles.body} role="status">
@@ -69,16 +70,6 @@ function CustomerDetailsContent({
       </Text>
     );
   }
-  const guidance = webCustomerGuidance({
-    customerState: card.summary.customerState,
-    marketingOptIn: card.customer.marketingOptIn,
-    phone: card.customer.phone,
-    email: card.customer.email,
-  });
-  const business =
-    String(activeBusiness?.businessId) === String(businessId)
-      ? activeBusiness
-      : null;
 
   return (
     <ScrollView
@@ -90,76 +81,19 @@ function CustomerDetailsContent({
         <Text accessibilityRole="header" style={styles.title}>
           {card.customer.name}
         </Text>
+        <Text style={styles.caption}>{webCustomerStateLabel(card.summary.customerState)}</Text>
         <Text style={styles.body}>
           ביקור אחרון:{' '}
           {new Date(card.summary.lastVisitAt).toLocaleDateString('he-IL')} ·{' '}
           {card.summary.visitCount} ביקורים
         </Text>
       </View>
-      <View style={styles.guidance}>
-        <Text accessibilityRole="header" style={styles.title}>
-          {webCustomerStateLabel(card.summary.customerState)}
-        </Text>
-        <Text style={styles.body}>{guidance.explanation}</Text>
-        <Text style={styles.title}>מה מומלץ לעשות?</Text>
-        <Text style={styles.body}>{guidance.nextStep}</Text>
-        {card.summary.customerState === 'NEEDS_WINBACK' &&
-        business?.capabilities?.access_campaigns === true ? (
-          <PwaButton
-            label="הגדרת קמפיין החזרה"
-            onPress={() => {
-              onClose();
-              router.push({
-                pathname: '/business/campaign/[campaignId]',
-                params: {
-                  campaignId: 'new',
-                  template: 'winback',
-                  businessId: String(businessId),
-                },
-              } as Href);
-            }}
-          />
-        ) : null}
-        {!card.customer.marketingOptIn ? (
-          <Text style={styles.body}>
-            לא רשומה הסכמה לדיוור שיווקי. לא מוצעת כאן פנייה שיווקית.
-          </Text>
-        ) : guidance.contact ? (
-          <>
-            <PwaButton
-              label={
-                guidance.contact.kind === 'phone'
-                  ? 'התקשרות ללקוח'
-                  : 'פתיחת דוא״ל ללקוח'
-              }
-              variant="secondary"
-              onPress={() => {
-                setContactError('');
-                if (guidance.contact) {
-                  void Linking.openURL(guidance.contact.href).catch(() =>
-                    setContactError(
-                      'לא ניתן לפתוח את אפליקציית הקשר במכשיר הזה.'
-                    )
-                  );
-                }
-              }}
-            />
-            <Text style={styles.caption}>
-              הפעולה פותחת את אפליקציית הטלפון או הדוא״ל בלבד. לא נשלחת הודעה
-              אוטומטית.
-            </Text>
-          </>
-        ) : card.summary.customerState === 'NEEDS_WINBACK' ? (
-          <Text style={styles.body}>
-            אין פרטי קשר תקינים לפנייה. אפשר לבדוק אותם מול הלקוח בביקור הבא.
-          </Text>
-        ) : null}
-        {contactError ? (
-          <Text role="alert" style={styles.body}>
-            {contactError}
-          </Text>
-        ) : null}
-      </View>
+      {business?.capabilities?.scanner_access ? (
+        <BusinessWebProductOffers
+          businessId={businessId}
+          customerUserId={customerUserId}
+        />
+      ) : null}
       <View style={styles.section}>
         <Text accessibilityRole="header" style={styles.title}>
           כרטיסיות הלקוח
@@ -251,7 +185,7 @@ class DetailsErrorBoundary extends Component<
 const styles = StyleSheet.create({
   modal: { flex: 1 },
   scroll: { flexShrink: 1 },
-  content: { gap: TOKENS.space.xl },
+  content: { gap: TOKENS.space.md },
   section: { gap: TOKENS.space.sm },
   title: {
     ...rtlBaseText,
@@ -267,12 +201,6 @@ const styles = StyleSheet.create({
     ...rtlBaseText,
     ...TOKENS.typography.secondaryBody,
     color: TOKENS.colors.textMuted,
-  },
-  guidance: {
-    gap: TOKENS.space.sm,
-    padding: TOKENS.space.lg,
-    borderRadius: TOKENS.radii.md,
-    backgroundColor: TOKENS.colors.primarySubtle,
   },
   program: { gap: TOKENS.space.sm },
   event: {

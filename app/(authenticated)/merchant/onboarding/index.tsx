@@ -11,6 +11,10 @@ import {
 } from '@/contexts/OnboardingContext';
 import { api } from '@/convex/_generated/api';
 import {
+  getMarketingAcquisition,
+  MARKETING_ACTIVATION_ROUTE,
+} from '@/lib/onboarding/marketingAcquisition';
+import {
   getBusinessOnboardingRouteForStep,
   resolveBusinessOnboardingFlow,
 } from '@/lib/onboarding/businessOnboardingFlow';
@@ -200,6 +204,25 @@ export default function MerchantOnboardingIndex() {
   const resumeStep =
     draft?.status === 'paused' ? draft.farthestStep : draft?.currentStep;
   const draftFlow = draft?.flow ?? resolvedFlow;
+  const marketing = getMarketingAcquisition(user?._id, draft?.businessId, flow);
+  if (
+    marketing &&
+    marketing.stage !== 'profile' &&
+    draft?.businessId &&
+    !draft.programId
+  )
+    return <Redirect href={MARKETING_ACTIVATION_ROUTE} />;
+  if (marketing && (!resumeStep || resumeStep === 'role'))
+    return (
+      <Redirect
+        href={
+          getBusinessOnboardingRouteForStep(
+            'businessBasics',
+            resolvedFlow
+          ) as Href
+        }
+      />
+    );
   const targetRoute = resumeStep
     ? getBusinessOnboardingRouteForStep(resumeStep, draftFlow)
     : getBusinessOnboardingRouteForStep(

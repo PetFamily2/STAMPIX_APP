@@ -12,7 +12,10 @@ import {
   wizardInitialCopy,
   wizardStepError,
 } from '@/lib/campaigns/campaignWizard';
-import { BUSINESS_WEB_TOKENS as TOKENS } from '@/lib/design/businessWebTokens';
+import {
+  BUSINESS_WEB_TOKENS as TOKENS,
+  businessWebTypographyCss,
+} from '@/lib/design/businessWebTokens';
 
 const STEPS = [
   'מטרה וכרטיסייה',
@@ -155,13 +158,13 @@ export function CampaignDraftWizard({
       aria-label="אשף יצירת קמפיין"
     >
       <style>{`
-      .sx-campaign-wizard{max-width:760px;margin:auto;color:${TOKENS.colors.textPrimary};font-family:Heebo,Arial,sans-serif;display:grid;gap:20px}
-      .sx-campaign-wizard h1,.sx-campaign-wizard h2,.sx-campaign-wizard p{margin:0}.sx-campaign-wizard h1{font-size:24px}.sx-campaign-wizard h2{font-size:20px}.sx-campaign-wizard p{line-height:1.7;color:${TOKENS.colors.textSecondary}}
+      .sx-campaign-wizard{max-width:760px;margin:auto;color:${TOKENS.colors.textPrimary};font-family:Heebo,Arial,sans-serif;${businessWebTypographyCss('body')}display:grid;gap:20px}
+      .sx-campaign-wizard h1,.sx-campaign-wizard h2,.sx-campaign-wizard p{margin:0}.sx-campaign-wizard h1{${businessWebTypographyCss('pageTitle')}}.sx-campaign-wizard h2{${businessWebTypographyCss('sectionTitle')}}.sx-campaign-wizard p{${businessWebTypographyCss('body')}color:${TOKENS.colors.textSecondary}}
       .sx-campaign-wizard ol{display:flex;gap:8px;list-style:none;padding:0;flex-wrap:wrap}.sx-campaign-wizard li{padding:8px 12px;border-radius:12px;background:${TOKENS.colors.elevatedSurface};border:1px solid ${TOKENS.colors.border}}.sx-campaign-wizard [aria-current=step]{border:2px solid ${TOKENS.colors.primary};font-weight:700}
       .sx-campaign-wizard .panel{background:${TOKENS.colors.elevatedSurface};border:1px solid ${TOKENS.colors.border};border-radius:16px;padding:24px;display:grid;gap:16px;min-width:0}.sx-campaign-wizard .choices{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
-      .sx-campaign-wizard label{display:grid;gap:8px}.sx-campaign-wizard .choice{display:flex;align-items:center;padding:12px;border:1px solid ${TOKENS.colors.borderStrong};border-radius:12px;min-height:48px;cursor:pointer}.sx-campaign-wizard input[type=radio]{width:20px;height:20px;accent-color:${TOKENS.colors.primary}}
-      .sx-campaign-wizard input:not([type=radio]),.sx-campaign-wizard textarea,.sx-campaign-wizard select{font:inherit;width:100%;box-sizing:border-box;border:1px solid ${TOKENS.colors.borderStrong};border-radius:12px;min-height:48px;padding:12px;background:white;color:inherit}.sx-campaign-wizard textarea{resize:vertical}
-      .sx-campaign-wizard button,.sx-campaign-wizard a{font:600 16px Heebo,Arial,sans-serif;min-height:48px;box-sizing:border-box;padding:12px 20px;border-radius:12px;border:1px solid ${TOKENS.colors.primary};background:white;color:${TOKENS.colors.primary};cursor:pointer}.sx-campaign-wizard .primary{background:${TOKENS.colors.primary};color:white}.sx-campaign-wizard button:disabled{opacity:.5;cursor:default}.sx-campaign-wizard footer{display:flex;gap:12px;justify-content:space-between;flex-wrap:wrap}.sx-campaign-wizard [role=alert]{color:${TOKENS.colors.danger};border-right:3px solid currentColor;padding:12px}.sx-campaign-wizard :focus-visible{outline:3px solid ${TOKENS.colors.primary};outline-offset:3px}.sx-campaign-wizard dl{display:grid;gap:8px}.sx-campaign-wizard dt{font-weight:700}.sx-campaign-wizard dd{margin:0 0 12px;overflow-wrap:anywhere}
+      .sx-campaign-wizard label{display:grid;gap:8px;${businessWebTypographyCss('label')}}.sx-campaign-wizard .choice{${businessWebTypographyCss('body')}display:flex;align-items:center;padding:12px;border:1px solid ${TOKENS.colors.borderStrong};border-radius:12px;min-height:48px;cursor:pointer}.sx-campaign-wizard input[type=radio]{width:20px;height:20px;accent-color:${TOKENS.colors.primary}}
+      .sx-campaign-wizard input:not([type=radio]),.sx-campaign-wizard textarea,.sx-campaign-wizard select{font-family:inherit;font-size:16px;line-height:22px;font-weight:400;width:100%;box-sizing:border-box;border:1px solid ${TOKENS.colors.borderStrong};border-radius:12px;min-height:48px;padding:12px;background:white;color:inherit}.sx-campaign-wizard textarea{resize:vertical}
+      .sx-campaign-wizard button,.sx-campaign-wizard a{font-family:inherit;${businessWebTypographyCss('button')}min-height:${TOKENS.control.height}px;box-sizing:border-box;padding:12px 20px;border-radius:12px;border:1px solid ${TOKENS.colors.primary};background:white;color:${TOKENS.colors.primary};cursor:pointer}.sx-campaign-wizard .primary{background:${TOKENS.colors.primary};color:white}.sx-campaign-wizard button:disabled{opacity:.5;cursor:default}.sx-campaign-wizard footer{display:flex;gap:12px;justify-content:space-between;flex-wrap:wrap}.sx-campaign-wizard [role=alert]{color:${TOKENS.colors.danger};border-right:3px solid currentColor;padding:12px}.sx-campaign-wizard :focus-visible{outline:3px solid ${TOKENS.colors.primary};outline-offset:3px}.sx-campaign-wizard dl{display:grid;gap:8px}.sx-campaign-wizard dt{${businessWebTypographyCss('label')}}.sx-campaign-wizard dd{margin:0 0 12px;overflow-wrap:anywhere}
     `}</style>
       <h1>יצירת קמפיין</h1>
       <p>

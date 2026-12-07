@@ -24,6 +24,7 @@ export const webPage = webOnly({
 });
 
 export const webTitle = webOnly({
+  fontFamily: 'Heebo',
   fontSize: T.typography.pageTitle.fontSize,
   lineHeight: T.typography.pageTitle.lineHeight,
   fontWeight: T.typography.pageTitle.fontWeight,
@@ -31,6 +32,7 @@ export const webTitle = webOnly({
 });
 
 export const webBody = webOnly({
+  fontFamily: 'Heebo',
   fontSize: T.typography.body.fontSize,
   lineHeight: T.typography.body.lineHeight,
   fontWeight: '400',
@@ -38,6 +40,7 @@ export const webBody = webOnly({
 });
 
 export const webSectionTitle = webOnly({
+  fontFamily: 'Heebo',
   fontSize: T.typography.sectionTitle.fontSize,
   lineHeight: T.typography.sectionTitle.lineHeight,
   fontWeight: T.typography.sectionTitle.fontWeight,
@@ -45,6 +48,7 @@ export const webSectionTitle = webOnly({
 });
 
 export const webLabel = webOnly({
+  fontFamily: 'Heebo',
   fontSize: T.typography.label.fontSize,
   lineHeight: T.typography.label.lineHeight,
   fontWeight: '600',

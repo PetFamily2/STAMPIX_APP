@@ -17,6 +17,8 @@ const state = {
   params: {},
   draft: null,
 };
+const replacements = [];
+const router = { replace: (href) => replacements.push(href) };
 const host = (name) => (props) =>
   React.createElement(name, props, props.children);
 const Stack = host('stack');
@@ -35,14 +37,16 @@ mock.module('expo-router', () => ({
   Slot: host('slot'),
   Stack,
   useLocalSearchParams: () => state.params,
+  useGlobalSearchParams: () => state.params,
   useSegments: () => state.segments,
   usePathname: () =>
     '/' +
     state.segments.filter((segment) => !segment.startsWith('(')).join('/'),
-  useRouter: () => ({ replace() {} }),
+  useRouter: () => router,
 }));
 mock.module('convex/react', () => ({
   useConvexAuth: () => state.auth,
+  useConvexConnectionState: () => ({ hasInflightRequests: false }),
   useQuery: (reference, args) => {
     if (args === 'skip') {
       return undefined;
@@ -90,6 +94,9 @@ mock.module('@/components/customer/RedemptionCelebrationHost', () => ({
 }));
 mock.module('@/lib/deeplink/pendingJoin', () => ({
   savePendingJoin: async () => {},
+}));
+mock.module('@/components/web-permissions/WebPermissionOnboarding.web', () => ({
+  default: () => null,
 }));
 
 const { default: Business } = await import(
@@ -194,6 +201,81 @@ for (const platform of ['ios', 'android']) {
   await check(Business, 'native-companion');
   await check(Staff, 'native-companion');
 }
+const savedIntent = new Map();
+globalThis.window = {
+  sessionStorage: {
+    getItem: (key) => savedIntent.get(key) ?? null,
+    setItem: (key, value) => savedIntent.set(key, value),
+    removeItem: (key) => savedIntent.delete(key),
+  },
+};
+state.platform = 'web';
+state.user = { _id: 'marketing-customer', customerOnboardedAt: 1 };
+state.session = { activeMode: 'customer', businesses: [] };
+state.segments = ['(auth)', 'sign-up'];
+state.params = { intent: 'business', plan: 'premium', period: 'monthly' };
+await check(Auth, 'redirect', wallet);
+state.segments = ['(authenticated)', '(customer)', 'wallet'];
+state.params = {};
+replacements.length = 0;
+await check(Authenticated, 'view');
+assert.deepEqual(replacements, ['/(authenticated)/merchant/onboarding']);
+state.user = { _id: 'other-customer', customerOnboardedAt: 1 };
+replacements.length = 0;
+await check(Authenticated, 'view');
+assert.deepEqual(replacements, []);
+
+// A fresh page acquires its first worker in place. The next worker must reload it.
+process.env.EXPO_PUBLIC_PWA_ENABLED = 'true';
+const worker = new EventTarget();
+worker.controller = null;
+worker.register = async () => ({
+  waiting: null,
+  update: async () => {},
+  addEventListener() {},
+});
+globalThis.isSecureContext = true;
+Object.defineProperty(globalThis, 'navigator', {
+  configurable: true,
+  value: { onLine: true, serviceWorker: worker },
+});
+Object.assign(globalThis.window, {
+  addEventListener() {},
+  removeEventListener() {},
+  setInterval,
+  clearInterval,
+  setTimeout,
+  clearTimeout,
+});
+globalThis.sessionStorage = globalThis.window.sessionStorage;
+globalThis.document = {
+  visibilityState: 'visible',
+  addEventListener() {},
+  removeEventListener() {},
+};
+let reloads = 0;
+globalThis.location = {
+  protocol: 'https:',
+  pathname: '/sign-up',
+  reload: () => reloads++,
+};
+const { default: PwaRuntime } = await import('../components/PwaRuntime.web');
+let pwa;
+await act(async () => {
+  pwa = create(React.createElement(PwaRuntime));
+});
+await act(async () => {
+  worker.controller = { id: 'first' };
+  worker.dispatchEvent(new Event('controllerchange'));
+});
+assert.equal(reloads, 0);
+await act(async () => {
+  worker.controller = { id: 'upgrade' };
+  worker.dispatchEvent(new Event('controllerchange'));
+});
+assert.equal(reloads, 1);
+await act(async () => pwa.unmount());
+checked += 2;
 // biome-ignore lint/suspicious/noConsole: fixture verification count only.
 console.log(
   `Rendered Web route gates passed (${checked} cases; no backend connection).`

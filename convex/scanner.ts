@@ -17,6 +17,7 @@ import {
   createRedemptionCelebrationReceipt,
   revokeRedemptionCelebrationReceipt,
 } from './lib/redemptionReceipts';
+import { findScannerBonus, recordScannerBonus, undoScannerBonus } from './lib/adaptiveWinback';
 import { markSmartManagerDirty } from './lib/smartManagerDirty';
 import {
   markSmartManagerOutcomeDirty,
@@ -687,8 +688,17 @@ async function applyStamp(
   }
 
   const membershipStateBefore = captureMembershipState(existingMembership);
+  const bonus = params.source === 'scanner_commit' &&
+      existingMembership.currentStamps + 2 <= params.program.maxStamps
+    ? await findScannerBonus(ctx, {
+        businessId: params.businessId,
+        programId: params.program._id,
+        userId: customer._id,
+        now,
+      })
+    : null;
   const nextStamps = Math.min(
-    existingMembership.currentStamps + 1,
+    existingMembership.currentStamps + (bonus ? 2 : 1),
     params.program.maxStamps
   );
 
@@ -720,9 +730,11 @@ async function applyStamp(
       source: params.source,
       previous: existingMembership.currentStamps,
       next: nextStamps,
+      ...(bonus ? { adaptiveWinbackBonusLogId: bonus.log._id } : {}),
     },
     createdAt: now,
   });
+  if (bonus) await recordScannerBonus(ctx, bonus, eventId);
 
   await markSmartManagerDirty(ctx, {
     businessId: params.businessId,
@@ -956,6 +968,7 @@ async function createReversalForEvent(
   await ctx.db.patch(originalEvent._id, {
     reversalEventId,
   });
+  await undoScannerBonus(ctx, originalEvent);
 
   if (originalEvent.type === 'REWARD_REDEEMED') {
     await revokeRedemptionCelebrationReceipt(ctx, {

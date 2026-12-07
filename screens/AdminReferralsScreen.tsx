@@ -19,6 +19,7 @@ import StickyScrollHeader from '@/components/StickyScrollHeader';
 import { useSessionContext } from '@/contexts/UserContext';
 import { api } from '@/convex/_generated/api';
 import type { Id } from '@/convex/_generated/dataModel';
+import { adminReferralSearchEmptyMessage } from '@/lib/adminReferralSearchFeedback';
 import { Alert } from '@/lib/alert';
 import { selfEnd } from '@/lib/rtl';
 
@@ -30,7 +31,6 @@ const TEXT = {
   rewardsSection: 'הטבות מהזמנות',
   auditSection: 'יומן פעולות',
   loading: 'טוען...',
-  empty: 'לא נמצאו רשומות.',
   disableLink: 'השבת קישור',
   revokeReward: 'בטל הטבה',
   markInvalid: 'סמן כלא תקין',
@@ -132,6 +132,14 @@ export default function AdminReferralsScreen() {
       : 'skip',
     { initialNumItems: 80 }
   );
+  const searchPages = [
+    customerLinkRowsPage,
+    customerReferralRowsPage,
+    rewardRowsPage,
+  ];
+  const canLoadSearchMore = searchPages.some(
+    (page) => page.status === 'CanLoadMore'
+  );
   const customerLinkRows =
     customerLinkRowsPage.status === 'LoadingFirstPage'
       ? undefined
@@ -224,23 +232,16 @@ export default function AdminReferralsScreen() {
           />
         </StickyScrollHeader>
 
-        {[customerLinkRowsPage, customerReferralRowsPage, rewardRowsPage].some(
-          (page) =>
-            page.status === 'CanLoadMore' || page.status === 'LoadingMore'
-        ) ? (
+        {canLoadSearchMore ? (
           <Pressable
             accessibilityRole="button"
             onPress={() => {
-              for (const page of [
-                customerLinkRowsPage,
-                customerReferralRowsPage,
-                rewardRowsPage,
-              ]) {
+              for (const page of searchPages) {
                 if (page.status === 'CanLoadMore') page.loadMore(80);
               }
             }}
           >
-            <Text>החיפוש חלקי — טענו רשומות נוספות להשלמת החיפוש</Text>
+            <Text>טענו רשומות נוספות</Text>
           </Pressable>
         ) : null}
         <View style={styles.card}>
@@ -302,7 +303,9 @@ export default function AdminReferralsScreen() {
           {customerLinkRows === undefined ? (
             <ActivityIndicator color="#2F6BFF" />
           ) : customerLinkRows.length === 0 ? (
-            <Text style={styles.emptyText}>{TEXT.empty}</Text>
+            <Text style={styles.emptyText}>
+              {adminReferralSearchEmptyMessage(customerLinkRowsPage.status)}
+            </Text>
           ) : (
             customerLinkRows.map((row) => {
               const payload = row.payload as {
@@ -368,7 +371,9 @@ export default function AdminReferralsScreen() {
           {customerReferralRows === undefined ? (
             <ActivityIndicator color="#2F6BFF" />
           ) : customerReferralRows.length === 0 ? (
-            <Text style={styles.emptyText}>{TEXT.empty}</Text>
+            <Text style={styles.emptyText}>
+              {adminReferralSearchEmptyMessage(customerReferralRowsPage.status)}
+            </Text>
           ) : (
             customerReferralRows.map((row) => {
               const payload = row.payload as {
@@ -430,7 +435,9 @@ export default function AdminReferralsScreen() {
           {rewardRows === undefined ? (
             <ActivityIndicator color="#2F6BFF" />
           ) : rewardRows.length === 0 ? (
-            <Text style={styles.emptyText}>{TEXT.empty}</Text>
+            <Text style={styles.emptyText}>
+              {adminReferralSearchEmptyMessage(rewardRowsPage.status)}
+            </Text>
           ) : (
             rewardRows.map((row) => {
               const payload = row.payload as {
@@ -501,9 +508,7 @@ export default function AdminReferralsScreen() {
             <ActivityIndicator color="#2F6BFF" />
           ) : auditRows.length === 0 ? (
             <Text style={styles.emptyText}>
-              {auditRowsPage.status === 'CanLoadMore'
-                ? 'לא נמצאו רשומות בעמודים שנטענו. אפשר להמשיך לחפש.'
-                : TEXT.empty}
+              {adminReferralSearchEmptyMessage(auditRowsPage.status)}
             </Text>
           ) : (
             auditRows.map((row: any) => (

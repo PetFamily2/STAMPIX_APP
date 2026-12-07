@@ -123,6 +123,7 @@
   },
   "private": true,
   "overrides": {
+    "cross-spawn": "7.1.2",
     "expo-constants": "~18.0.14",
     "shell-quote": "1.12.0",
     "tar": "7.5.23",

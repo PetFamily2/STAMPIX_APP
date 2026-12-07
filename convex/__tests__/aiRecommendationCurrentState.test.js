@@ -30,3 +30,18 @@ describe('stored business recommendation freshness', () => {
     ).toBe(true);
   });
 });
+
+test('stored second-card recommendation expires after another card is published', () => {
+  expect(isStoredRecommendationCurrentForProgramState({
+    stateKey: 'SECOND_PROGRAM_OPPORTUNITY', hasActiveProgram: true, activeProgramCount: 2,
+  })).toBe(false);
+  expect(isStoredRecommendationCurrentForProgramState({
+    stateKey: 'SECOND_PROGRAM_OPPORTUNITY', hasActiveProgram: true, activeProgramCount: 1,
+  })).toBe(true);
+});
+
+test('stored campaign and reward actions require an active program', () => {
+  for (const stateKey of ['INACTIVE_CUSTOMERS_HIGH', 'NO_WELCOME_CAMPAIGN', 'LOW_FEATURE_ADOPTION', 'CUSTOMERS_CLOSE_TO_REWARD_HIGH']) {
+    expect(isStoredRecommendationCurrentForProgramState({ stateKey, hasActiveProgram: false })).toBe(false);
+  }
+});

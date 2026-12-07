@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { bonusGrantKey } from '../lib/adaptiveWinback';
 import { joinSelectedPrograms } from '../memberships';
 import {
   commitCompletedStampRedeem,
@@ -883,4 +884,37 @@ describe('scanner flow', () => {
       })
     ).rejects.toThrow('NOT_ENOUGH_STAMPS');
   });
+});
+
+test('scanner consumes one unexpired campaign stamp grant and undo restores it', async () => {
+  const now = Date.now();
+  const tables = baseTables({
+    memberships: [{
+      _id: 'membership_bonus', currentStamps: 1, isActive: true,
+      userId: 'customer_1', businessId: 'business_1', programId: 'program_1',
+      createdAt: now, updatedAt: now,
+    }],
+    messageLog: [{
+      _id: 'inbox_bonus', businessId: 'business_1',
+      campaignId: 'campaign_1', toUserId: 'customer_1',
+      status: 'sent', channel: 'in_app', createdAt: now,
+      dedupeKey: bonusGrantKey('business_1', 'program_1'),
+      inboxPayload: { body: 'Bonus', adaptiveWinbackBonus: { version: 1, expiresAt: now + 60_000 } },
+    }],
+  });
+  const ctx = buildCtx(tables);
+  const scanArgs = { scannerRuntimeSessionId: 'bonus_runtime', deviceId: 'bonus_device' };
+  const resolved = await resolveScan._handler(ctx, {
+    qrData: await createToken(), businessId: 'business_1', programId: 'program_1', ...scanArgs,
+  });
+  const session = { scanSessionId: resolved.scanSessionId };
+  const first = await commitStamp._handler(ctx, session);
+  const repeat = await commitStamp._handler(ctx, session);
+  expect(first.currentStamps).toBe(3);
+  expect(repeat.currentStamps).toBe(3);
+  const event = ctx.db.rows('events').find((entry) => entry.type === 'STAMP_ADDED');
+  expect((await ctx.db.get('inbox_bonus')).inboxPayload.adaptiveWinbackBonus.redeemedEventId).toBe(event._id);
+  await undoLastScannerAction._handler(ctx, { eventId: event._id, ...scanArgs });
+  expect((await ctx.db.get('membership_bonus')).currentStamps).toBe(1);
+  expect((await ctx.db.get('inbox_bonus')).inboxPayload.adaptiveWinbackBonus.redeemedEventId).toBeUndefined();
 });

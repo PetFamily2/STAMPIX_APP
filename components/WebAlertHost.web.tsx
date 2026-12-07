@@ -1,5 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useUser } from '@/contexts/UserContext';
+import { BUSINESS_WEB_TOKENS as TOKENS } from '@/lib/design/businessWebTokens';
 import { useActiveBusiness } from '@/hooks/useActiveBusiness';
 import {
   alertSnapshot,
@@ -65,10 +66,12 @@ export default function WebAlertHost() {
         style={{
           width: '100%',
           maxWidth: 460,
-          background: 'white',
-          borderRadius: 18,
+          background: TOKENS.colors.elevatedSurface,
+          color: TOKENS.colors.textPrimary,
+          borderRadius: TOKENS.radii.lg,
           padding: 24,
           boxSizing: 'border-box',
+          fontFamily: 'Heebo, Arial, sans-serif',
         }}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
@@ -102,7 +105,11 @@ export default function WebAlertHost() {
               style={{
                 minHeight: 44,
                 padding: '8px 16px',
-                color: button.style === 'destructive' ? '#b91c1c' : '#172033',
+                color:
+                  button.style === 'destructive'
+                    ? TOKENS.colors.danger
+                    : TOKENS.colors.textPrimary,
+                fontFamily: 'Heebo, Arial, sans-serif',
               }}
               onClick={() => {
                 closeAlert(alert.id);

@@ -1,3 +1,5 @@
+import { internal } from '../_generated/api';
+import type { MutationCtx } from '../_generated/server';
 import type { Id } from '../_generated/dataModel';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -15,7 +17,7 @@ export type CampaignRunInput = {
   lastDeliveryAt?: number;
 };
 
-export async function recordCampaignRun(ctx: any, input: CampaignRunInput) {
+export async function recordCampaignRun(ctx: MutationCtx, input: CampaignRunInput) {
   if (!Number.isFinite(input.deliveredCount) || input.deliveredCount <= 0) {
     return null;
   }
@@ -36,9 +38,15 @@ export async function recordCampaignRun(ctx: any, input: CampaignRunInput) {
     summaryReadyAt,
     summaryWindowEndsAt,
     summaryStatus: 'pending' as const,
+    managementMeasurement: { state: 'pending', page: 0, contacted: 0, returned: 0, redemptions: 0 },
     createdAt: now,
     updatedAt: now,
   });
 
+  await ctx.scheduler.runAt(
+    now + SUMMARY_WINDOW_DAYS * DAY_MS,
+    internal.managementCampaignMeasurement.measurePage,
+    { runId, page: 0 }
+  );
   return runId;
 }

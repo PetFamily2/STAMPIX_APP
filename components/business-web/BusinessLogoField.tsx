@@ -13,10 +13,12 @@ import { AppText as Text } from '@/components/ui/AppText';
 import { api } from '@/convex/_generated/api';
 import type { Id } from '@/convex/_generated/dataModel';
 import { BUSINESS_WEB_TOKENS as TOKENS } from '@/lib/design/businessWebTokens';
+import { getEditConflictError } from '@/lib/errors/editConflicts';
 import { flexDirection } from '@/lib/rtl';
-
-const MAX_LOGO_BYTES = 2 * 1024 * 1024;
-const ALLOWED_LOGO_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+import {
+  readFailureCode,
+  uploadPickedImage,
+} from '@/lib/uploads/pickedImageUpload';
 
 type BusinessLogoFieldProps = {
   businessId: Id<'businesses'>;
@@ -65,44 +67,19 @@ export function BusinessLogoField({
     if (!asset?.uri) {
       return;
     }
-    const mimeType = asset.mimeType ?? 'image/jpeg';
-    if (!ALLOWED_LOGO_TYPES.has(mimeType)) {
-      setError('אפשר להעלות לוגו בפורמט JPG, PNG או WebP.');
-      return;
-    }
-    if (typeof asset.fileSize === 'number' && asset.fileSize > MAX_LOGO_BYTES) {
-      setError('הלוגו גדול מדי. הגודל המרבי הוא 2MB.');
-      return;
-    }
-
     setBusy('upload');
     try {
       const { uploadUrl } = await generateUploadUrl({ businessId });
-      const fileResponse = await fetch(asset.uri);
-      const blob = await fileResponse.blob();
-      const uploadResponse = await fetch(uploadUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': mimeType },
-        body: blob,
-      });
-      if (!uploadResponse.ok) {
-        throw new Error('UPLOAD_FAILED');
-      }
-      const payload = (await uploadResponse.json()) as {
-        storageId?: Id<'_storage'>;
-      };
-      if (!payload.storageId) {
-        throw new Error('UPLOAD_FAILED');
-      }
+      const uploaded = await uploadPickedImage(uploadUrl, asset);
       const saved = await setBusinessLogo({
         businessId,
         expectedUpdatedAt: expectedUpdatedAt ?? undefined,
-        storageId: payload.storageId,
+        storageId: uploaded.storageId as Id<'_storage'>,
       });
       setOverrideUrl(saved.logoUrl);
       onRevision(saved.updatedAt);
-    } catch {
-      setError('לא הצלחנו לשמור את לוגו העסק. נסו שוב.');
+    } catch (error) {
+      setError(logoFailureMessage(error, 'save'));
     } finally {
       setBusy(null);
     }
@@ -122,8 +99,8 @@ export function BusinessLogoField({
       });
       setOverrideUrl(null);
       onRevision(saved.updatedAt);
-    } catch {
-      setError('לא הצלחנו להסיר את הלוגו. נסו שוב.');
+    } catch (error) {
+      setError(logoFailureMessage(error, 'remove'));
     } finally {
       setBusy(null);
     }
@@ -214,6 +191,36 @@ export function BusinessLogoField({
       ) : null}
     </View>
   );
+}
+
+function logoFailureMessage(error: unknown, action: 'save' | 'remove') {
+  if (getEditConflictError(error)) {
+    return 'פרטי העסק עודכנו במקום אחר. טענו את הגרסה העדכנית ונסו שוב.';
+  }
+  switch (readFailureCode(error)) {
+    case 'IMAGE_TYPE':
+    case 'LOGO_FILE_TYPE':
+      return 'אפשר להעלות לוגו בפורמט JPG, PNG או WebP.';
+    case 'IMAGE_TOO_LARGE':
+    case 'LOGO_FILE_TOO_LARGE':
+      return 'הלוגו גדול מדי. הגודל המרבי הוא 2MB.';
+    case 'IMAGE_FILE_UNAVAILABLE':
+      return 'לא הצלחנו לקרוא את הקובץ שנבחר.';
+    case 'UPLOAD_FAILED':
+      return 'הדפדפן חסם את שליחת הקובץ לפני השמירה.';
+    case 'UPLOAD_REJECTED':
+      return 'האחסון דחה את הקובץ לפני השמירה.';
+    case 'LOGO_FILE_MISSING':
+      return 'הקובץ לא נשמר באחסון. בחרו אותו שוב.';
+    case 'NOT_AUTHORIZED':
+      return 'אין הרשאה לעדכן את הלוגו של העסק הזה.';
+    case 'BUSINESS_INACTIVE':
+      return 'העסק אינו פעיל, ולכן אי אפשר לשמור לוגו.';
+    default:
+      return action === 'remove'
+        ? 'לא הצלחנו להסיר את הלוגו. נסו שוב.'
+        : 'לא הצלחנו לשמור את לוגו העסק. נסו שוב.';
+  }
 }
 
 const styles = StyleSheet.create({

@@ -1,3 +1,36 @@
+# StampAix launch rejection register
+
+## Active checkpoint · 2026-12-07
+
+- Canonical candidate: [PR #21](https://github.com/PetFamily2/STAMPIX_APP/pull/21), functional revision `e46ceaf43e56b7bcee6655aeedd3d638ec702a47`, [exact CI](https://github.com/PetFamily2/STAMPIX_APP/actions/runs/47613547218). CI passed; it did not deploy the Convex backend or accept the product in production. [Issue #19](https://github.com/PetFamily2/STAMPIX_APP/issues/19) is the master tracker.
+- Integration: PR #16 and #17 were merged. PR #18 was closed without direct merge; ancestry confirms `6eea04a` and `5c7424e`, and the reconstructed A06 editor fix `d254be3`, are in the candidate. PR #20's no-new-trial change is already included in #21. Do not re-merge historical alternatives purely because their PRs are open.
+- DEV Web last verified: `5f55a94` (scanner messages). The candidate adds a SUMIT preflight safety fix; successful CI does not establish its DEV backend deployment. No LIVE activation or approval is represented by this document.
+- At this checkpoint the candidate was 58 commits ahead of `main`, 0 behind. The known repository deploy job is branch-gated PR CI, not triggered by a merge of #21. Check external app bindings and account/project targets independently before moving `main`; code integration is not customer launch.
+
+### Recheck map
+
+| Record | Status on candidate | Evidence / next check |
+| --- | --- | --- |
+| QA-SCAN-001, QA-SCAN-002, QA-SCAN-004 | Code fixed; actual camera acceptance open | Check operator message by role, successive codes and usable framing in the installed PWA. Keep subscription restrictions intact. |
+| QA-SCAN-003 | Open: physical UAT | Use existing QA customer; fresh QR per program, one stamp each, reject replay, then test reward/misread, network loss and recovery. |
+| QA-ONB-001 | Code fixed; physical layout acceptance open | Complete customer onboarding on a small phone, including back, consent and wallet entry. |
+| Welcome registration CTA | DEV browser verified; installed PWA open | `d9039da`; tap in installed PWA and verify both login options. |
+| Offline and reconnect | Verified on Android and iPhone | `113765b`; do not repeat unless a Worker/hosting change invalidates it. |
+| Wallet messages and daily pricing | Code integrated in `d0d4206` / `e3f6e9b` | Do not confuse app evidence with publishing the public landing page. |
+| A02 / A03 · campaigns and Web Push | Batching and outbox code present; runtime acceptance partial | Use existing isolated 10,001-member evidence. Verify remaining hosted parity, provider unknown outcome and registered phone delivery. |
+| A04 · admin search | Index fix `9808d21`; legacy and role acceptance open | The referral UI now distinguishes a sparse page from a completed empty search. Run hosted QA with an authorized admin; use the legacy-client retirement plan separately. |
+| A05 · H3 | Compatibility path retained | Prove backfill completeness and boundary/density results before retiring fallback. |
+| A06 · forms | Reconstructed safeguards present | Verify two live sessions, business switch and PWA refresh; preserve older client behavior until an approved rollout. |
+| A07 · original review decisions | Historical ledger mapped; individual closure not inferred | See [73-site review](audits/STAGE2_COLLECT_REVIEW.md) and [form inventory](audits/STAGE2_FORM_INVENTORY.md). Preserve the IDs and update only with concrete evidence. |
+| A08 / C02–C04 · billing | Disabled or malformed checkout safety fixed in candidate; LIVE remains closed | Verify separate commercial recurring terminal, six products, server confirmation, renewals, cancellation/refund and duplicate-charge protection. |
+| D02–D06 / E01–E03 | Commercial acceptance open | Close remaining roles, mobile scanner/Push, backup/restore, HTTPS/business domain, legal/support, monitoring and final release smoke. |
+
+`Code fixed` means implementation is in the release ancestry. `Verified` requires named test or runtime evidence at the appropriate environment. A merged or closed PR is not an acceptance result.
+
+---
+
+## Historical records below
+
 # Canonical integration checkpoint — 12 November 2026
 
 User requires one launch source: `integration/release-hardening-20261111`, Draft PR #16, worktree `STAMPIX_UI`. Combining launch hardening `715594c` with all 15 Cursor QA commits through `2579919` (runtime `76893ad`); semantic integration/checks are in progress. Earlier QA URLs are historical, not this integrated candidate. Source guard now requires both histories, exact canonical branch/CI head and a clean committed tree; Preview artifacts record source identity. See [release source](RELEASE_SOURCE.md). No game worktree was changed; GAME-01/02 remain Cursor-owned Post-launch. No Production/main merge is authorized.

@@ -714,6 +714,12 @@ export const prepareSUMITCheckout = internalMutation({
   },
   handler: async (ctx, args) => {
     const { user, business } = await requireSumitOwner(ctx, args.businessId);
+    // Reject disabled or incomplete checkout before creating an intent or
+    // billing account. Authentication and business authorization stay first.
+    const config = resolveSumitConfig(process.env);
+    if (!config.liveCheckoutEnabled) {
+      throw new Error(sumitConfigErrorCode(config));
+    }
     return await createSUMITCheckoutRecord(ctx, {
       actorUserId: user._id,
       businessId: business._id,
@@ -1366,9 +1372,12 @@ export const refundSUMITPayment = action({
     if (!adminUser) {
       return { ok: false as const, code: 'SUMIT_REFUND_REQUIRES_SUPPORT' };
     }
-    await ctx.runQuery(internal.sumitBilling.getSUMITServerReconciliationContext, {
-      businessId: args.businessId,
-    });
+    await ctx.runQuery(
+      internal.sumitBilling.getSUMITServerReconciliationContext,
+      {
+        businessId: args.businessId,
+      }
+    );
     return {
       ok: false as const,
       code: 'SUMIT_REFUND_VERIFY_REQUIRED',

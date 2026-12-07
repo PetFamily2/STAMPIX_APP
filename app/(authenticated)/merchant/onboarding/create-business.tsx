@@ -43,6 +43,11 @@ import {
   withBusinessOnboardingFlow,
 } from '@/lib/onboarding/businessOnboardingFlow';
 import { useBusinessOnboardingDraftPersistence } from '@/lib/onboarding/useBusinessOnboardingDraftPersistence';
+import {
+  getMarketingAcquisition,
+  MARKETING_ACTIVATION_ROUTE,
+  updateMarketingAcquisition,
+} from '@/lib/onboarding/marketingAcquisition';
 import { alignItems, flexDirection } from '@/lib/rtl';
 
 const TEXT = {
@@ -165,6 +170,7 @@ export default function CreateBusinessScreen() {
     flow?: string;
     bref?: string;
   }>();
+  const marketing = getMarketingAcquisition(user?._id, businessId, flow);
   const businessReferralCodeFromParams = useMemo(() => {
     const raw = typeof bref === 'string' ? bref.trim() : '';
     return raw.length > 0 ? raw : '';
@@ -230,15 +236,16 @@ export default function CreateBusinessScreen() {
     businessPhone.length > 0 &&
     serviceTypes.length > 0 &&
     serviceTags.length > 0 &&
-    Boolean(businessOnboardingDraft.discoverySource) &&
-    Boolean(businessOnboardingDraft.reason) &&
-    businessOnboardingDraft.usageAreas.length > 0 &&
-    Boolean(businessOnboardingDraft.ageRange) &&
-    Boolean(businessOnboardingDraft.businessExample) &&
-    Boolean(businessOnboardingDraft.cadenceBand) &&
-    businessOnboardingDraft.birthdayCampaignRelevant !== null &&
-    businessOnboardingDraft.joinAnniversaryCampaignRelevant !== null &&
-    businessOnboardingDraft.weakTimePromosRelevant !== null;
+    (marketing?.stage === 'started' ||
+      (Boolean(businessOnboardingDraft.discoverySource) &&
+        Boolean(businessOnboardingDraft.reason) &&
+        businessOnboardingDraft.usageAreas.length > 0 &&
+        Boolean(businessOnboardingDraft.ageRange) &&
+        Boolean(businessOnboardingDraft.businessExample) &&
+        Boolean(businessOnboardingDraft.cadenceBand) &&
+        businessOnboardingDraft.birthdayCampaignRelevant !== null &&
+        businessOnboardingDraft.joinAnniversaryCampaignRelevant !== null &&
+        businessOnboardingDraft.weakTimePromosRelevant !== null));
   const canSubmit =
     hasRequiredBasics &&
     isValidSelectedBusinessAddress(selectedAddress) &&
@@ -322,17 +329,36 @@ export default function CreateBusinessScreen() {
       setBusinessId(returnedBusinessId);
       try {
         await saveStep({
-          step: 'createBusiness',
+          step:
+            marketing?.stage === 'profile' ? 'previewCard' : 'createBusiness',
           flow,
           businessId: returnedBusinessId,
         });
       } catch {
+        if (marketing) throw new Error('ONBOARDING_DRAFT_SAVE_REQUIRED');
         // The returned businessId stays in local state; retry can resume by externalId.
       }
+      if (
+        marketing &&
+        user &&
+        !updateMarketingAcquisition(user._id, {
+          businessId: returnedBusinessId,
+          stage: 'started',
+        })
+      )
+        throw new Error('MARKETING_ACQUISITION_SCOPE_CHANGED');
       void trackActivationEvent(ANALYTICS_EVENTS.businessCreated, {
         role: 'business',
         userId: user?._id,
       });
+      if (marketing) {
+        safePush(
+          marketing.stage === 'profile'
+            ? BUSINESS_ONBOARDING_ROUTES.previewCard
+            : MARKETING_ACTIVATION_ROUTE
+        );
+        return;
+      }
       safePush(
         withBusinessOnboardingFlow(
           BUSINESS_ONBOARDING_ROUTES.createProgram,
@@ -416,7 +442,15 @@ export default function CreateBusinessScreen() {
               void handleSubmit();
             }}
             disabled={!canSubmit}
-            label={isSubmitting ? TEXT.creating : TEXT.continue}
+            label={
+              isSubmitting
+                ? TEXT.creating
+                : marketing?.stage === 'started'
+                  ? 'המשך לבחירת מסלול'
+                  : marketing?.stage === 'profile'
+                    ? 'שמירת הפרטים וחזרה לכרטיסייה'
+                    : TEXT.continue
+            }
           />
         </View>
       </KeyboardAvoidingView>

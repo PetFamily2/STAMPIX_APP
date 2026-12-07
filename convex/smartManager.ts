@@ -553,21 +553,24 @@ export function expandSmartManagerRefreshDomains(
     refresh.add('business');
     refresh.add('profile');
   }
-  if (
-    refresh.has('programs') ||
-    refresh.has('memberships') ||
-    refresh.has('events')
-  ) {
-    // Lifecycle facts join all three sources; refreshing only one would mix
-    // incompatible source generations.
-    refresh.add('programs');
-    refresh.add('memberships');
-    refresh.add('events');
-  }
   if (refresh.has('campaigns') || refresh.has('entitlements')) {
     // Campaign quota is derived from campaign definitions plus referral state.
     refresh.add('campaigns');
     refresh.add('entitlements');
+  }
+  if (
+    refresh.has('programs') ||
+    refresh.has('memberships') ||
+    refresh.has('events') ||
+    refresh.has('campaigns')
+  ) {
+    // Inactivity coverage joins current campaigns, programs, memberships and
+    // visits; refresh their evidence together. A visit alone need not reload
+    // subscription/entitlement sources.
+    refresh.add('programs');
+    refresh.add('memberships');
+    refresh.add('events');
+    refresh.add('campaigns');
   }
   return refresh;
 }

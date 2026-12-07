@@ -117,9 +117,7 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.45 },
   pressed: { opacity: 0.92 },
   label: {
-    fontSize: 16,
-    lineHeight: 20,
-    fontWeight: '600',
+    ...TOKENS.typography.button,
     textAlign: 'center',
   },
   labelLight: { color: '#FFFFFF' },

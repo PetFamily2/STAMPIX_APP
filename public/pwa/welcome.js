@@ -19,7 +19,7 @@ if (
 ) {
   const answerUpdate = (nonce) => {
     navigator.serviceWorker.getRegistration().then((registration) => {
-      const worker = registration?.waiting ?? registration?.active;
+      const worker = registration?.waiting;
       worker?.postMessage({
         type: 'UPDATE_SAFETY',
         nonce,

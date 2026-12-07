@@ -156,6 +156,8 @@ export type RecommendationCatalogInput = {
       inactive: Fact<{
         count: number;
         evidenceFingerprint: string;
+        activeWinbackConfigured?: boolean;
+        activeWinbackCoveredCount?: number;
       }>;
     };
   };
@@ -378,13 +380,36 @@ function evidence(
   };
 }
 
+const BUSINESS_NEED_ORDER: Record<RecommendationStableId, number> = {
+  'subscription.action_required': 0,
+  'setup.address.resolve': 1,
+  'setup.profile.complete': 2,
+  'program.publish_draft': 3,
+  'program.publish_first': 3,
+  'subscription.quota_near': 4,
+  'retention.reengage_inactive': 5,
+  'growth.near_reward': 5,
+  'team.pending_invitations': 6,
+  'campaign.next_scheduled': 7,
+  'campaign.publish_draft': 8,
+  'campaign.resume_paused': 8,
+  'campaign.create_first': 9,
+};
+
 function compareCandidates(left: Candidate, right: Candidate) {
-  return (
-    left.priority - right.priority ||
+  const generic = Number(left.stableId === 'campaign.create_first') -
+    Number(right.stableId === 'campaign.create_first');
+  if (generic) return generic;
+  const priority = left.priority - right.priority;
+  if (priority) return priority;
+  const need = BUSINESS_NEED_ORDER[left.stableId] - BUSINESS_NEED_ORDER[right.stableId];
+  if (need) return need;
+  const leftReach = safeCount(left.count ?? 0);
+  const rightReach = safeCount(right.count ?? 0);
+  return rightReach - leftReach ||
     CATEGORY_SEVERITY[left.category] - CATEGORY_SEVERITY[right.category] ||
     right.evidenceObservedAt - left.evidenceObservedAt ||
-    left.stableId.localeCompare(right.stableId)
-  );
+    left.stableId.localeCompare(right.stableId);
 }
 
 function addCandidate(
@@ -613,13 +638,14 @@ export function buildBusinessRecommendationCatalog(
         stableId: 'campaign.resume_paused',
         category: 'operational',
         priority: 2,
-        title: 'יש מבצע מושהה',
-        reason: 'אפשר לבדוק אותו ולהפעיל מחדש.',
-        ctaLabel: 'לפתיחת המבצע',
+        title: 'קמפיין מושהה',
+        reason: 'אפשר לעיין בקמפיין. השהיה לבדה אינה מעידה שצריך להפעיל אותו מחדש.',
+        ctaLabel: 'בדיקת קמפיין',
         action: { type: 'open_campaign', campaignId },
         entityId: campaignId,
         count: safeCount(campaigns.value.pausedCount),
         tone: 'operational',
+        secondaryOnly: true,
         ...evidence(
           'campaign.resume_paused',
           campaigns.observedAt,
@@ -640,16 +666,17 @@ export function buildBusinessRecommendationCatalog(
         stableId: 'campaign.publish_draft',
         category: 'operational',
         priority: 2,
-        title: 'מבצע ממתין לפרסום',
+        title: 'טיוטות קמפיינים',
         reason:
           draftCount === 1
-            ? 'יש טיוטה שממתינה להפעלה.'
-            : `יש ${draftCount} טיוטות שממתינות להפעלה.`,
-        ctaLabel: 'לפתיחת המבצע',
+            ? 'נשמרה טיוטה. יש לבדוק את מטרתה לפני הפעלה.'
+            : `נשמרו ${draftCount} טיוטות. קיומן אינו סיבה להפעיל קמפיין.`,
+        ctaLabel: 'בדיקת טיוטה',
         action: { type: 'open_campaign', campaignId },
         entityId: campaignId,
         count: draftCount,
         tone: 'operational',
+        secondaryOnly: true,
         ...evidence(
           'campaign.publish_draft',
           campaigns.observedAt,
@@ -671,7 +698,7 @@ export function buildBusinessRecommendationCatalog(
         category: 'growth',
         priority: 2,
         title: 'צרו מבצע ראשון',
-        reason: 'עדיין לא נוצרו מבצעים לעסק.',
+        reason: 'עדיין לא נוצרו מבצעים לעסק. בדקו מטרה וקהל לפני הפעלה.',
         ctaLabel: 'ליצירת מבצע',
         action: { type: 'open_campaigns' },
         tone: 'growth',
@@ -694,18 +721,26 @@ export function buildBusinessRecommendationCatalog(
       hasRecommendationAccess(input, 'retention.reengage_inactive') &&
       safeCount(inactive.value.count) >= MIN_MEANINGFUL_SEGMENT_COUNT
     ) {
-      const count = safeCount(inactive.value.count);
-      addCandidate(candidates, {
+      const total = safeCount(inactive.value.count);
+      const configured = inactive.value.activeWinbackConfigured === true;
+      const covered = configured
+        ? Math.min(total, safeCount(inactive.value.activeWinbackCoveredCount ?? 0))
+        : 0;
+      const count = total - covered;
+      if (count >= MIN_MEANINGFUL_SEGMENT_COUNT) addCandidate(candidates, {
         stableId: 'retention.reengage_inactive',
         category: 'retention',
         priority: 2,
-        title: 'יש לקוחות שכדאי להזמין שוב',
-        reason: `${count} לקוחות לא ביקרו לאחרונה.`,
-        ctaLabel: 'לצפייה בלקוחות',
-        action: {
-          type: 'open_customers_segment',
-          segment: 'at_risk',
-        },
+        title: configured ? 'בדיקת כיסוי קמפיין החזרה' : 'החזרת לקוחות שלא ביקרו',
+        reason: configured
+          ? `${count} לקוחות לא מכוסים כרגע על ידי קמפיין החזרה פעיל. בדקו אם יש להתאים את הקמפיין הקיים.`
+          : count === 1
+            ? 'לקוח אחד חרג מסף חוסר הפעילות של העסק. כדאי לבדוק אם אפשר לעודד ביקור נוסף.'
+            : `${count} לקוחות חרגו מסף חוסר הפעילות של העסק. כדאי לבדוק אם אפשר לעודד ביקור נוסף.`,
+        ctaLabel: configured ? 'בדיקת קמפיינים פעילים' : 'בדיקת לקוחות להחזרה',
+        action: configured
+          ? { type: 'open_campaigns' }
+          : { type: 'open_customers_segment', segment: 'at_risk' },
         count,
         tone: 'retention',
         ...evidence(
@@ -713,7 +748,8 @@ export function buildBusinessRecommendationCatalog(
           inactive.observedAt,
           input.schemaVersion,
           count,
-          inactive.value.evidenceFingerprint
+          inactive.value.evidenceFingerprint,
+          ...(configured ? ['active_winback', covered] : [])
         ),
       });
     }
@@ -728,17 +764,19 @@ export function buildBusinessRecommendationCatalog(
       addCandidate(candidates, {
         stableId: 'growth.near_reward',
         category: 'growth',
-        priority: 3,
+        priority: 2,
         title: 'לקוחות קרובים להטבה',
-        reason: `${count} לקוחות קרובים להשלמת הכרטיסייה.`,
-        ctaLabel: 'לצפייה בלקוחות',
+        reason:
+          count === 1
+            ? 'לקוח אחד קרוב להשלמת הכרטיסייה. כדאי לבדוק אפשרות לתזכורת על ההטבה הקיימת.'
+            : `${count} לקוחות קרובים להשלמת הכרטיסייה. כדאי לבדוק אפשרות לתזכורת על ההטבה הקיימת.`,
+        ctaLabel: 'בדיקת לקוחות קרובים להטבה',
         action: {
           type: 'open_customers_segment',
           segment: 'near_reward',
         },
         count,
         tone: 'growth',
-        secondaryOnly: true,
         ...evidence(
           'growth.near_reward',
           nearReward.observedAt,
@@ -815,15 +853,14 @@ export function buildBusinessRecommendationCatalog(
     }
   }
 
-  const eligible = [...candidates.values()];
+  const eligible = [...candidates.values()].sort(compareCandidates);
   const ranked = eligible
     .filter(
       (candidate) =>
         !options?.suppressEvidence?.has(
           `${candidate.stableId}|${candidate.evidenceFingerprint}`
         )
-    )
-    .sort(compareCandidates);
+    );
   const primaryIndex = ranked.findIndex(
     (candidate) => candidate.secondaryOnly !== true
   );

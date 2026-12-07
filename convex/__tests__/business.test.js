@@ -5,15 +5,19 @@ import {
 } from '../../lib/legalContract';
 import { WEB_LEGAL_VERSION } from '../../lib/legalWebContract';
 import {
+  acceptStaffInvite,
+  approveStaffLinkInvite,
   assertBusinessOnboardingReady,
   closeBusinessAccount,
   createBusinessForOwner,
   createOrResumeBusinessOnboarding,
+  createStaffLinkInvite,
   generateBusinessLogoUploadUrl,
   getBusinessesNearby,
   getBusinessSettings,
   listMyClosedBusinesses,
   readLatestStaffEvents,
+  requestStaffLinkInvite,
   restoreBusinessAccount,
   saveBusinessOnboardingSnapshot,
   setBusinessLogo,
@@ -246,12 +250,47 @@ function createMockCtx({
             contentType: 'text/plain',
           };
         }
+        if (storageId === 'storage_logo_png') {
+          return {
+            storageId,
+            sha256: 'abc',
+            size: 1400,
+            contentType: 'image/png',
+          };
+        }
+        if (storageId === 'storage_logo_webp') {
+          return {
+            storageId,
+            sha256: 'abc',
+            size: 1600,
+            contentType: 'image/webp; charset=binary',
+          };
+        }
+        if (storageId === 'storage_logo_jpg') {
+          return {
+            storageId,
+            sha256: 'abc',
+            size: 1800,
+            contentType: 'image/jpg',
+          };
+        }
         return null;
       },
-      getUrl: async (storageId) =>
-        storageId === 'storage_logo'
-          ? 'https://files.example/business-logo.jpg'
-          : null,
+      getUrl: async (storageId) => {
+        if (storageId === 'storage_logo') {
+          return 'https://files.example/business-logo.jpg';
+        }
+        if (storageId === 'storage_logo_png') {
+          return 'https://files.example/business-logo.png';
+        }
+        if (storageId === 'storage_logo_webp') {
+          return 'https://files.example/business-logo.webp';
+        }
+        if (storageId === 'storage_logo_jpg') {
+          return 'https://files.example/business-logo-jpg.jpg';
+        }
+        return null;
+      },
     },
   };
 
@@ -735,6 +774,54 @@ describe('business profile settings and discovery filters', () => {
     ).rejects.toThrow('LOGO_FILE_TOO_LARGE');
     expect(state.businesses.get('business_1').logoUrl).toBe(
       'https://files.example/old.jpg'
+    );
+  });
+
+  test('business logo accepts png, webp and jpg content types and stays on that business', async () => {
+    const { ctx, state } = createMockCtx({
+      businesses: [
+        buildBusiness({ logoUrl: 'https://files.example/old.jpg' }),
+        buildBusiness({
+          _id: 'business_2',
+          ownerUserId: 'user_other',
+          externalId: 'biz-ext-2',
+          name: 'Other Business',
+          logoUrl: 'https://files.example/other.jpg',
+        }),
+      ],
+      users: [buildUser(), buildUser({ _id: 'user_other' })],
+    });
+
+    const png = await setBusinessLogo._handler(ctx, {
+      businessId: 'business_1',
+      storageId: 'storage_logo_png',
+    });
+    const webp = await setBusinessLogo._handler(ctx, {
+      businessId: 'business_1',
+      expectedUpdatedAt: png.updatedAt,
+      storageId: 'storage_logo_webp',
+    });
+    const jpg = await setBusinessLogo._handler(ctx, {
+      businessId: 'business_1',
+      expectedUpdatedAt: webp.updatedAt,
+      storageId: 'storage_logo_jpg',
+    });
+
+    expect(png.logoUrl).toBe('https://files.example/business-logo.png');
+    expect(webp.logoUrl).toBe('https://files.example/business-logo.webp');
+    expect(jpg.logoUrl).toBe('https://files.example/business-logo-jpg.jpg');
+    expect(state.businesses.get('business_1').name).toBe('Test Business');
+    expect(state.businesses.get('business_2').logoUrl).toBe(
+      'https://files.example/other.jpg'
+    );
+    await expect(
+      setBusinessLogo._handler(ctx, {
+        businessId: 'business_2',
+        storageId: 'storage_logo',
+      })
+    ).rejects.toThrow('NOT_AUTHORIZED');
+    expect(state.businesses.get('business_2').logoUrl).toBe(
+      'https://files.example/other.jpg'
     );
   });
 
@@ -1540,4 +1627,106 @@ test('staff history bounds reads and preserves insertion order when the cutoff h
     (await readLatestStaffEvents(ctx, 'b1', 3)).map((row) => row._id)
   ).toEqual(['newest', 'tie_0', 'tie_1']);
   expect(limits).toEqual([3, 2]);
+});
+
+describe('shareable team invitation security', () => {
+  test('an owner approves the authenticated claimant once, with no access before approval', async () => {
+    let actor = 'user_owner';
+    const { ctx, state } = createMockCtx({
+      users: ['user_owner', 'user_worker', 'user_other'].map((_id) =>
+        buildUser({ _id, activeMode: 'customer' })
+      ),
+    });
+    ctx.auth.getUserIdentity = async () =>
+      actor ? { subject: `${actor}|session_1` } : null;
+    state.businessBillingAccounts.set('billing_1', {
+      _id: 'billing_1',
+      businessId: 'business_1',
+      ownerUserId: 'user_owner',
+      hasProviderEvidence: true,
+      providerAppUserId: 'fixture',
+      provider: 'sumit',
+      status: 'active',
+      plan: 'premium',
+      billingPeriod: 'yearly',
+      currentPeriodEndAt: Date.now() + 86_400_000,
+    });
+    const { inviteCode, inviteId } = await createStaffLinkInvite._handler(ctx, {
+      businessId: 'business_1',
+      role: 'staff',
+    });
+    expect(inviteCode).toMatch(/^wa_[A-Za-z0-9_-]{32}$/);
+    actor = '';
+    await expect(
+      requestStaffLinkInvite._handler(ctx, { inviteCode })
+    ).rejects.toThrow();
+    actor = 'user_worker';
+    const approval = {
+      businessId: 'business_1',
+      inviteId,
+      expectedUserId: actor,
+    };
+    expect(
+      (await requestStaffLinkInvite._handler(ctx, { inviteCode })).status
+    ).toBe('requested');
+    expect(state.businessStaff.size).toBe(1);
+    expect(state.users.get(actor).activeMode).toBe('customer');
+    await expect(
+      approveStaffLinkInvite._handler(ctx, approval)
+    ).rejects.toThrow('NOT_AUTHORIZED');
+    actor = 'user_other';
+    await expect(
+      requestStaffLinkInvite._handler(ctx, { inviteCode })
+    ).rejects.toThrow('INVITE_NOT_PENDING');
+    actor = 'user_owner';
+    await expect(
+      approveStaffLinkInvite._handler(ctx, {
+        ...approval,
+        expectedUserId: 'user_other',
+      })
+    ).rejects.toThrow('INVITE_NOT_PENDING');
+    await approveStaffLinkInvite._handler(ctx, approval);
+    expect(state.businessStaff.size).toBe(2);
+    expect(state.staffInvites.get(inviteId).status).toBe('accepted');
+    await expect(
+      approveStaffLinkInvite._handler(ctx, approval)
+    ).rejects.toThrow('INVITE_NOT_PENDING');
+    actor = 'user_worker';
+    expect(await requestStaffLinkInvite._handler(ctx, { inviteCode })).toEqual({
+      status: 'approved',
+      staffRole: 'staff',
+    });
+    expect(state.users.get(actor).activeBusinessId).toBe('business_1');
+    actor = 'user_other';
+    await expect(
+      requestStaffLinkInvite._handler(ctx, { inviteCode })
+    ).rejects.toThrow('INVITE_NOT_PENDING');
+  });
+
+  test('legacy acceptance refuses a shareable link even when the account matches', async () => {
+    const { ctx, state } = createMockCtx();
+    const inviteCode = 'wa_' + 'A'.repeat(32);
+    state.staffInvites = new Map([
+      [
+        'invite_1',
+        {
+          _id: 'invite_1',
+          businessId: 'business_1',
+          inviteCode,
+          invitedUserId: 'user_owner',
+          invitedEmail: 'staff-link@invalid.invalid',
+          linkInvite: true,
+          linkRequestedUserId: 'user_owner',
+          targetRole: 'staff',
+          status: 'pending',
+          expiresAt: Date.now() + 60000,
+        },
+      ],
+    ]);
+    await expect(
+      acceptStaffInvite._handler(ctx, { inviteCode })
+    ).rejects.toThrow('INVITE_LINK_APPROVAL_REQUIRED');
+    expect(state.businessStaff.size).toBe(1);
+    expect(state.staffInvites.get('invite_1').status).toBe('pending');
+  });
 });
