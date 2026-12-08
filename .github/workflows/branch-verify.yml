@@ -43,7 +43,7 @@ jobs:
           appendFileSync(process.env.GITHUB_OUTPUT, `deployment_only=${deploymentOnly}\n`);
           NODE
       - name: Retain exact successful application verification
-        if: steps.scope.outputs.deployment_only == 'true'
+        if: github.base_ref != 'main' && steps.scope.outputs.deployment_only == 'true'
         uses: actions/github-script@v7
         with:
           script: |
@@ -55,7 +55,7 @@ jobs:
 
   verify:
     needs: revision-scope
-    if: needs.revision-scope.outputs.deployment_only != 'true'
+    if: github.base_ref == 'main' || needs.revision-scope.outputs.deployment_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -130,6 +130,19 @@ jobs:
         run: node scripts/verify-client-secret-patterns.mjs ${{ runner.temp }}/phase1-verify-export
       - name: Diff check
         run: git diff --check
+
+  pr-gate:
+    name: StampAix PR gate
+    needs: [revision-scope, verify]
+    if: ${{ always() && github.base_ref == 'main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require both verification jobs to succeed
+        env:
+          REVISION_SCOPE_RESULT: ${{ needs.revision-scope.result }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+        run: test "$REVISION_SCOPE_RESULT" = success && test "$VERIFY_RESULT" = success
 
   # Preparation only: existing DEV, existing restricted key; no backend sync or hosting.
   integration-backend-dry-run:
