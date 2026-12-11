@@ -46,7 +46,7 @@ export default function AuthRoutesLayout() {
     map?: string;
     flow?: string;
   }>();
-  const { intent, plan, period } = useGlobalSearchParams();
+  const { intent, plan, period, entry, returnTo, document } = useGlobalSearchParams();
   const isSignup = Platform.OS === 'web' && pathname === '/sign-up';
   const offer = parseMarketingOffer({ intent, plan, period });
   const offerKey = offer ? `${offer.plan}:${offer.period}` : 'none';
@@ -135,6 +135,18 @@ export default function AuthRoutesLayout() {
     businessOnboarded: user?.businessOnboardedAt != null,
     isAdditionalBusinessFlow: isAdditionalBusinessFlow(flow),
   });
+
+  // A web OAuth callback must resolve explicit consent and the post-auth
+  // destination before the auth layout can redirect. Public policy pages
+  // opened from its consent dialog must remain readable before approval.
+  if (Platform.OS === 'web' && (
+    (isOAuthCallbackRoute && entry === 'existing') || (
+      pathname === '/legal' && returnTo === 'existing-consent' &&
+      (document === 'terms' || document === 'privacy' || document === 'deletion')
+    )
+  )) {
+    return <View style={styles.rtlRouteGroup}><Slot /></View>;
+  }
 
   if (isSignup && capturedOffer !== offerKey) return <FullScreenLoading />;
 
