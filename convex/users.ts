@@ -71,7 +71,8 @@ const BUSINESS_ONBOARDING_FLOW_UNION = v.union(
 const TERMS_ACCEPTANCE_SOURCE_UNION = v.union(
   v.literal('signup_email'),
   v.literal('signup_google'),
-  v.literal('signup_apple')
+  v.literal('signup_apple'),
+  v.literal('existing_oauth_explicit')
 );
 
 const MARKETING_CONSENT_SOURCE_UNION = v.union(
@@ -79,7 +80,7 @@ const MARKETING_CONSENT_SOURCE_UNION = v.union(
   v.literal('account_details')
 );
 
-type TermsAcceptanceSource = 'signup_email' | 'signup_google' | 'signup_apple';
+type TermsAcceptanceSource = 'signup_email' | 'signup_google' | 'signup_apple' | 'existing_oauth_explicit';
 
 async function ensureLegalAcceptance(
   ctx: MutationCtx,
@@ -119,13 +120,35 @@ async function ensureLegalAcceptance(
   return { acceptanceId, created: true as const };
 }
 
+// Read only the authenticated user's exact canonical web acceptance; no PII.
+export const hasCurrentWebTermsAcceptance = query({
+  args: { expectedUserId: v.id('users') },
+  returns: v.union(v.boolean(), v.null()),
+  handler: async (ctx, { expectedUserId }) => {
+    const user = await getCurrentUserOrNull(ctx);
+    if (!user || user._id !== expectedUserId) return null;
+    return (await ctx.db.query('legalAcceptances')
+      .withIndex('by_user_document_version_business', q => q
+        .eq('userId', user._id)
+        .eq('documentKind', 'terms')
+        .eq('version', WEB_LEGAL_VERSION)
+        .eq('businessId', undefined))
+      .unique()) !== null;
+  },
+});
+
 export const acceptCurrentTerms = mutation({
   args: {
     source: TERMS_ACCEPTANCE_SOURCE_UNION,
     webLegalVersion: v.optional(v.literal(WEB_LEGAL_VERSION)),
+    expectedUserId: v.optional(v.id('users')),
   },
-  handler: async (ctx, { source, webLegalVersion }) => {
+  handler: async (ctx, { source, webLegalVersion, expectedUserId }) => {
     const user = await requireCurrentUser(ctx);
+    if (source === 'existing_oauth_explicit' &&
+        (expectedUserId !== user._id || webLegalVersion !== WEB_LEGAL_VERSION)) {
+      throw new Error('EXISTING_ACCOUNT_CONSENT_CONTEXT_MISMATCH');
+    }
     return await ensureLegalAcceptance(ctx, {
       userId: user._id,
       documentKind: 'terms',
