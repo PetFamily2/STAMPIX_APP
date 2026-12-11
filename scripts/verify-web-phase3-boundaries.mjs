@@ -184,7 +184,10 @@ for (const [name, source] of oldTables) {
       next?.replace(
         "    linkInvite: v.optional(v.boolean()),\n    linkRequestedUserId: v.optional(v.id('users')),\n",
         ''
-      ) === source);
+      ) === source) ||
+    (name === 'legalAcceptances' &&
+      next?.replace("      v.literal('existing_oauth_explicit'),\n", '') ===
+        source);
   if (!next || !unchanged) {
     throw new Error(`Existing schema table changed: ${name}`);
   }
