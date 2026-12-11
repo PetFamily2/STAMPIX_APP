@@ -170,6 +170,7 @@ export default defineSchema({
       v.literal('signup_email'),
       v.literal('signup_google'),
       v.literal('signup_apple'),
+      v.literal('existing_oauth_explicit'),
       v.literal('business_activation')
     ),
     businessId: v.optional(v.id('businesses')),
