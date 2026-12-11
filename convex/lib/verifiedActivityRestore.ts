@@ -41,7 +41,6 @@ export function ownerActivityPatch(user: {
   const patch: {
     customerOnboardedAt?: number;
     businessOnboardedAt?: number;
-    activeMode?: 'business';
   } = {};
   if (
     typeof user.customerOnboardedAt !== 'number' ||
@@ -54,9 +53,6 @@ export function ownerActivityPatch(user: {
     user.businessOnboardedAt <= 0
   ) {
     patch.businessOnboardedAt = stamp;
-  }
-  if (user.activeMode !== 'business') {
-    patch.activeMode = 'business';
   }
   return patch;
 }

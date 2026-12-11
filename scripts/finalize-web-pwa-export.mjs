@@ -84,7 +84,13 @@ writeFileSync(
   join(directory, 'pwa/release.json'),
   JSON.stringify({
     revision: sha,
-    scannerRollout: 'preview-allowlist-device-gated',
+    scannerRollout:
+      process.env.EXPO_PUBLIC_APP_ENV === 'production' &&
+      process.env.EXPO_PUBLIC_PWA_RELEASE_GATE === 'accepted-web-public-v1' &&
+      process.env.EXPO_PUBLIC_WEB_SCANNER_COMMANDS === 'true' &&
+      process.env.EXPO_PUBLIC_WEB_SCANNER_BACKEND === 'verified-production'
+        ? 'production-public-server-rbac'
+        : 'preview-allowlist-device-gated',
     offlineWrites: false,
   }) + '\n'
 );
