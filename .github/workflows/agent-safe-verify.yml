@@ -65,6 +65,9 @@ jobs:
       - name: Verify onboarding choices and retry with mocked services
         run: bun scripts/verify-customer-onboarding.jsx
 
+      - name: Verify customer paging, delayed search and business switch
+        run: bun scripts/verify-customer-page.jsx
+
       - name: Verify form drafts and business switches with mocked services
         run: bun scripts/verify-stage2-rendered.jsx
 

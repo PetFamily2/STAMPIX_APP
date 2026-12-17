@@ -1,7 +1,7 @@
 import { useQuery } from 'convex/react';
 import { type Href, useLocalSearchParams, useRouter } from 'expo-router';
 import { Search, Users } from 'lucide-react-native';
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { BusinessWebAnalytics } from '@/components/business-web/BusinessWebAnalytics';
@@ -10,12 +10,11 @@ import { PwaButton } from '@/components/pwa-ui/PwaButton';
 import { AppText as Text } from '@/components/ui/AppText';
 import { api } from '@/convex/_generated/api';
 import type { Id } from '@/convex/_generated/dataModel';
+import type { CustomerState } from '@/convex/lib/customerIntelligence';
 import { useActiveBusiness } from '@/hooks/useActiveBusiness';
-import { customerCounts, pageOfCustomers } from '@/lib/customers/customerPage';
 import { webCustomerStateLabel } from '@/lib/customers/webCustomerGuidance';
 import { BUSINESS_WEB_TOKENS as TOKENS } from '@/lib/design/businessWebTokens';
 import {
-  customerMatchesWebRouteFilter,
   parseWebCustomerRouteFilter,
   webCustomerRouteFilterLabel,
 } from '@/lib/recommendations/webCustomerFilter';
@@ -25,18 +24,6 @@ import {
   rtlBaseText,
   selfStart,
 } from '@/lib/rtl';
-
-type CustomerRow = {
-  customerId: string;
-  name: string;
-  phone?: string | null;
-  customerState?: string | null;
-  lastVisitDaysAgo: number;
-  visitCount: number;
-  primaryProgramName: string;
-  rewardThreshold: number;
-  loyaltyProgress: number;
-};
 
 function lastVisitLabel(days: number) {
   if (days <= 0) return 'היום';
@@ -76,42 +63,42 @@ function CustomerList({
     activeBusiness?.capabilities?.create_campaigns === true;
   const [showAnalytics, setShowAnalytics] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
-  const data = useQuery(api.customerCards.listBusinessCustomersBase, {
-    businessId: activeBusinessId,
-  });
   const [search, setSearch] = useState('');
-  const [stateFilter, applyFilter] = useState<string | null | undefined>(
+  const [stateFilter, applyFilter] = useState<CustomerState | null | undefined>(
     undefined
   );
   const [pageIndex, setPageIndex] = useState(0);
-  const setStateFilter = (value: string | null) => {
+  const setStateFilter = (value: CustomerState | null) => {
     setPageIndex(0);
     applyFilter(value);
   };
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(
     null
   );
-  const customers = (data ?? []) as CustomerRow[];
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return customers.filter((customer) => {
-      if (
-        stateFilter === undefined
-          ? !customerMatchesWebRouteFilter(customer, routeFilter)
-          : stateFilter !== null && customer.customerState !== stateFilter
-      ) {
-        return false;
-      }
-      if (!q) {
-        return true;
-      }
-      return [customer.name, customer.phone, customer.primaryProgramName]
-        .filter(Boolean)
-        .some((value) => String(value).toLowerCase().includes(q));
-    });
-  }, [customers, routeFilter, search, stateFilter]);
-
+  const [term, setTerm] = useState('');
+  const query = search.trim();
+  useEffect(() => {
+    if (!query) {
+      setTerm('');
+      return;
+    }
+    const timer = setTimeout(() => setTerm(query), 350);
+    return () => clearTimeout(timer);
+  }, [query]);
+  const data = useQuery(
+    api.customerCards.listBusinessCustomerPage,
+    query === term
+      ? {
+          businessId: activeBusinessId,
+          pageIndex,
+          routeFilter,
+          stateFilter,
+          search: term,
+        }
+      : 'skip'
+  );
+  const page = data;
+  const total = data?.total ?? 0;
   const segments = [
     { state: null, label: 'סה״כ לקוחות' },
     { state: 'ACTIVE', label: 'פעילים' },
@@ -119,10 +106,8 @@ function CustomerList({
     { state: 'CLOSE_TO_REWARD', label: 'קרובים להטבה' },
     { state: 'NEEDS_NURTURE', label: 'לחיזוק הקשר' },
     { state: 'NEEDS_WINBACK', label: 'להחזרה' },
-  ];
-  const counts = useMemo(() => customerCounts(customers), [customers]);
-  const atRisk = counts.get('NEEDS_WINBACK') ?? 0;
-  const page = pageOfCustomers(filtered, pageIndex);
+  ] as const;
+  const atRisk = data?.counts.NEEDS_WINBACK ?? 0;
   const filterIsRisk =
     stateFilter === 'NEEDS_WINBACK' ||
     (stateFilter === undefined && routeFilter === 'at_risk');
@@ -131,9 +116,7 @@ function CustomerList({
       <View style={styles.header}>
         <Text style={styles.pageTitle}>לקוחות</Text>
         <Text style={styles.pageSubtitle}>
-          {data === undefined
-            ? 'טוענים לקוחות…'
-            : `${customers.length} לקוחות במועדון`}
+          {data === undefined ? 'טוענים לקוחות…' : `${total} לקוחות במועדון`}
         </Text>
       </View>
       {atRisk > 0 ? (
@@ -179,8 +162,7 @@ function CustomerList({
                     ? state === 'NEW'
                     : state === null && routeFilter === null
                 : stateFilter === state;
-            const count =
-              state === null ? customers.length : (counts.get(state) ?? 0);
+            const count = state === null ? total : (data?.counts[state] ?? 0);
             return (
               <Pressable
                 key={state ?? 'all'}
@@ -212,6 +194,7 @@ function CustomerList({
             placeholder="חיפוש לפי שם, טלפון או מועדון"
             placeholderTextColor={TOKENS.colors.textMuted}
             style={styles.searchInput}
+            maxLength={128}
             value={search}
           />
         </View>
@@ -226,18 +209,16 @@ function CustomerList({
           </Text>
         ) : null}
 
-        {data === undefined ? (
+        {page === undefined ? (
           <Text style={styles.emptyText}>טוענים לקוחות…</Text>
-        ) : filtered.length === 0 ? (
+        ) : page.filtered === 0 ? (
           <View style={styles.emptyState}>
             <Users color={TOKENS.colors.primary} size={24} />
             <Text style={styles.emptyTitle}>
-              {customers.length === 0
-                ? 'עדיין אין לקוחות במועדון'
-                : 'לא נמצאו לקוחות'}
+              {total === 0 ? 'עדיין אין לקוחות במועדון' : 'לא נמצאו לקוחות'}
             </Text>
             <Text style={styles.emptyText}>
-              {customers.length === 0
+              {total === 0
                 ? 'לקוחות שיצטרפו לעסק יופיעו כאן.'
                 : routeFilter || stateFilter
                   ? 'אין לקוחות בקבוצה הזו.'
@@ -258,7 +239,7 @@ function CustomerList({
                   accessibilityLiveRegion="polite"
                   style={styles.summaryLabel}
                 >
-                  {page.start + 1} עד {page.end} מתוך {filtered.length}
+                  {page.start + 1} עד {page.end} מתוך {page.filtered}
                 </Text>
                 <PwaButton
                   variant="quiet"

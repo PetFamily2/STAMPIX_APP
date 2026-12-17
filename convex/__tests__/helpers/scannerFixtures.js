@@ -8,6 +8,10 @@ class FakeQuery {
   withIndex(_indexName, builder) {
     const conditions = [];
     const q = {
+      lte: (field, value) => {
+        this.predicates.push((doc) => doc[field] <= value);
+        return q;
+      },
       eq: (field, value) => {
         conditions.push({ field, value });
         return q;
