@@ -15,7 +15,7 @@ jobs:
       github.event.pull_request.draft == true &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.head_ref == 'integration/release-hardening-20261111' &&
-      github.event.before == '91dd6e6e9d62ada44e242d4e4cc72621cd81e08a' &&
+      github.event.before == '734f34f26b395e5a10a79dc42ec47e6c64bb5bcd' &&
       github.actor == 'PetFamily2' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -86,8 +86,13 @@ jobs:
             const run=(args)=>{
               const r=spawnSync(process.execPath,['node_modules/convex/bin/main.js',...args,'--url',url,'--admin-key',key],{
                 env:{HOME:env.HOME,PATH:env.PATH,CI:'true',NO_COLOR:'1',CONVEX_DEPLOY_KEY:key},
-                encoding:'utf8',maxBuffer:32*1024*1024,timeout:420000});
-              if(r.status!==0) throw Error();
+                encoding:'utf8',maxBuffer:128*1024*1024,timeout:420000});
+              if(r.status!==0){
+                result.cliFailure=args[0];
+                result.permissionDenied=/unauthorized|forbidden|permission|401 |403 /i.test(r.stderr);
+                result.outputLimit=r.error?.code==='ENOBUFS';
+                throw Error();
+              }
               return r;
             };
             const spec=()=>{
@@ -109,16 +114,19 @@ jobs:
               if(!Array.isArray(rows)||rows.length)throw Error();
             };
             result.stage='baseline_public';
-            if(!old)await legacy();
+            if(!old) { await legacy(); delete result.cliFailure; }
             else
             if(!old.includes('customerCards:listBusinessCustomersBase')||!old.includes('webAuth:getProviderAvailability'))throw Error();
             result.stage='compatibility';
             const args=['deploy','--yes','--typecheck','disable','--codegen','disable'];
             const check=()=>{
               const r=run([...args,'--dry-run','--verbose']);
-              const diff=(r.stderr+'\n'+r.stdout).split(/\r?\n(?=\{\r?\n)/).flatMap(t=>{
-                try{return [JSON.parse(t.split(/\r?\n\}\r?\n/)[0]+'\n}')]}catch{return []}
+              const output=(r.stderr+'\n'+r.stdout).replace(/\x1b\[[0-9;]*m/g,'');
+              result.diffEmitted=output.includes('"componentDiffs"');
+              const diff=[...output.matchAll(/\{\r?\n  "(?:authDiff|componentDiffs|definitionDiffs)"[\s\S]*?\n\}/g)].flatMap(m=>{
+                try{return [JSON.parse(m[0])]}catch{return []}
               }).find(t=>t.componentDiffs && t.authDiff);
+              result.parsed=!!diff;
               if(!diff?.componentDiffs[''])throw Error();
               const changed=d=>Object.values(d).some(a=>Array.isArray(a)&&a.length);
               result.authChanged=changed(diff.authDiff);
