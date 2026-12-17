@@ -15,7 +15,7 @@ jobs:
       github.event.pull_request.draft == true &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.head_ref == 'integration/release-hardening-20261111' &&
-      github.event.before == '734f34f26b395e5a10a79dc42ec47e6c64bb5bcd' &&
+      github.event.before == 'c41316c2ceff8e0b2a02ed7e3274e9ceed4145d6' &&
       github.actor == 'PetFamily2' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -39,6 +39,12 @@ jobs:
         run: |
           test "$(git rev-parse HEAD^{tree})" = 0650b69674c933596d7a5d5b752c8d34f5c1ea96
           git diff --exit-code HEAD
+          sha256sum -c <<'SUM'
+          38e9c35e88ddf6f6ee1c5b145a98f93522b71dce108de1af2372aa36e7d51a2a  convex/schema.ts
+          d1cd3ae4f4a04c38205b57912cdbc122597b57497c080a5403a605a09c9e1b9f  convex/crons.ts
+          62a4ab252da1b8a53248f18e204180051bb70b21141f647fdc9ef7a677527fec  convex/auth.config.ts
+          d1313194d8662cc9ceb0c961188fa1fe19f471d452ed17899cd1a4620119ba73  convex/convex.config.ts
+          SUM
       - name: Confirm PR is still on this exact approved operation
         env:
           GH_TOKEN: ${{ github.token }}
@@ -127,18 +133,23 @@ jobs:
                 try{return [JSON.parse(m[0])]}catch{return []}
               }).find(t=>t.componentDiffs && t.authDiff);
               result.parsed=!!diff;
-              if(!diff?.componentDiffs[''])throw Error();
+              if(!diff)throw Error();
+              const start=output.match(/startPush: (\{\r?\n[\s\S]*?\n\})/);
+              if(!start)throw Error();
+              const sc=JSON.parse(start[1]).schemaChange;
+              result.componentReports=Object.keys(diff.componentDiffs).length;
+              result.indexReports=Object.keys(sc.indexDiffs??{}).length;
               const changed=d=>Object.values(d).some(a=>Array.isArray(a)&&a.length);
               result.authChanged=changed(diff.authDiff);
               const all=Object.values(diff.componentDiffs);
               result.schemaChanged=all.some(d=>d.schemaDiff!=null && d.schemaDiff.previous_schema!==d.schemaDiff.next_schema);
-              result.indexChanged=all.some(d=>changed(d.indexDiff));
+              result.indexChanged=Object.values(sc.indexDiffs??{}).some(changed)||all.some(d=>changed(d.indexDiff));
               result.cronChanged=all.some(d=>changed(d.cronDiff));
               result.moduleRemoved=all.some(d=>d.moduleDiff.removed.some(m=>!d.moduleDiff.added.includes(m)));
               if(result.authChanged||result.schemaChanged||result.indexChanged||result.cronChanged||result.moduleRemoved||all.some(d=>d.diffType.type!=='modify'))throw Error();
             };
             const dry=run([...args,'--dry-run']);
-            if(/would (delete|remove|drop)|\[-\]|destructive|would disable/i.test(dry.stdout+' '+dry.stderr)){
+            if(/would (delete|remove|drop|add|enable)|Unmounted component|\[-\]|destructive|would disable/i.test(dry.stdout+' '+dry.stderr)){
               result.stage='destructive_change_refused';
               throw Error();
             }
