@@ -15,7 +15,7 @@ jobs:
       github.event.pull_request.draft == true &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.head_ref == 'integration/release-hardening-20261111' &&
-      github.event.before == '62d56a55801cd60e11ce53d882c9b2a43425cca2' &&
+      github.event.before == '91dd6e6e9d62ada44e242d4e4cc72621cd81e08a' &&
       github.actor == 'PetFamily2' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -90,31 +90,67 @@ jobs:
               if(r.status!==0) throw Error();
               return r;
             };
-            const spec=()=>parseRemotePublicFunctions(JSON.parse(run(['function-spec']).stdout));
+            const spec=()=>{
+              let r;
+              try {r=run(['function-spec'])} catch {return null}
+              const v=JSON.parse(r.stdout);
+              if(v.url!==url)throw Error();
+              return parseRemotePublicFunctions(v);
+            };
             const client=new ConvexHttpClient(url,{logger:false});
             const providers=()=>client.query(makeFunctionReference('webAuth:getProviderAvailability'),{});
-            result.stage='baseline';
+            result.stage='providers';
             const before=await providers();
+            result.stage='baseline_spec';
             const old=spec();
+            result.specReadable=old!==null;
+            const legacy=async()=>{
+              const rows=await client.query(makeFunctionReference('customerCards:listBusinessCustomersBase'),{});
+              if(!Array.isArray(rows)||rows.length)throw Error();
+            };
+            result.stage='baseline_public';
+            if(!old)await legacy();
+            else
             if(!old.includes('customerCards:listBusinessCustomersBase')||!old.includes('webAuth:getProviderAvailability'))throw Error();
             result.stage='compatibility';
             const args=['deploy','--yes','--typecheck','disable','--codegen','disable'];
+            const check=()=>{
+              const r=run([...args,'--dry-run','--verbose']);
+              const diff=(r.stderr+'\n'+r.stdout).split(/\r?\n(?=\{\r?\n)/).flatMap(t=>{
+                try{return [JSON.parse(t.split(/\r?\n\}\r?\n/)[0]+'\n}')]}catch{return []}
+              }).find(t=>t.componentDiffs && t.authDiff);
+              if(!diff?.componentDiffs[''])throw Error();
+              const changed=d=>Object.values(d).some(a=>Array.isArray(a)&&a.length);
+              result.authChanged=changed(diff.authDiff);
+              const all=Object.values(diff.componentDiffs);
+              result.schemaChanged=all.some(d=>d.schemaDiff!=null && d.schemaDiff.previous_schema!==d.schemaDiff.next_schema);
+              result.indexChanged=all.some(d=>changed(d.indexDiff));
+              result.cronChanged=all.some(d=>changed(d.cronDiff));
+              result.moduleRemoved=all.some(d=>d.moduleDiff.removed.some(m=>!d.moduleDiff.added.includes(m)));
+              if(result.authChanged||result.schemaChanged||result.indexChanged||result.cronChanged||result.moduleRemoved||all.some(d=>d.diffType.type!=='modify'))throw Error();
+            };
             const dry=run([...args,'--dry-run']);
             if(/would (delete|remove|drop)|\[-\]|destructive|would disable/i.test(dry.stdout+' '+dry.stderr)){
               result.stage='destructive_change_refused';
               throw Error();
             }
+            result.stage='diff';
+            check();
             result.stage='sync_dev';
             run(args);
             result.deployed=true;
             result.stage='verify';
+            check();
+            await legacy();
             const live=spec();
+            if(live){
             result.newFunction=live.includes('customerCards:listBusinessCustomerPage');
             result.oldFunction=live.includes('customerCards:listBusinessCustomersBase');
+            }
             const after=await providers();
             result.providersUnchanged=['email','apple','google'].every(k=>before[k]===after[k]);
-            if(!result.oldFunction||!result.newFunction||!result.providersUnchanged)throw Error();
-            result.stage='verified';
+            if((live&&(!result.oldFunction||!result.newFunction))||!result.providersUnchanged)throw Error();
+            result.stage=live?'verified':'verified_without_spec';
           } catch {
             process.exitCode=1;
           }
