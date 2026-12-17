@@ -51,7 +51,7 @@ const COMPLETION_GROUPS: Array<{
   {
     id: 'setup',
     title: 'פרטים משלימים',
-    fields: ['discoverySource', 'reason', 'ownerAgeRange'],
+    fields: ['discoverySource', 'reason'],
   },
 ];
 

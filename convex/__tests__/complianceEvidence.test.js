@@ -629,3 +629,45 @@ test('stale account name and phone edits cannot overwrite another session', asyn
     phone: '0521234567',
   });
 });
+
+test('retention drains 251 due rows in bounded transactions and never deletes a held or reopened ticket', async () => {
+  const { purgeExpiredSupportRequestsInternal } = await import(
+    '../dataRetention'
+  );
+  const { ctx, db } = makeCtx({
+    supportRequests: [
+      { _id: 'hold', status: 'handled', legalHold: true, purgeAfter: 1 },
+      { _id: 'open', status: 'new', purgeAfter: 1 },
+      ...Array.from({ length: 251 }, (_, i) => ({
+        _id: 'case' + i,
+        status: 'handled',
+        purgeAfter: 1,
+      })),
+    ],
+  });
+  const jobs = [{ limit: 100 }];
+  ctx.scheduler = { runAfter: async (_delay, _ref, args) => jobs.push(args) };
+  const counts = [];
+  while (jobs.length && counts.length < 11) {
+    const result = await purgeExpiredSupportRequestsInternal._handler(
+      ctx,
+      jobs.shift()
+    );
+    counts.push(result.examined);
+  }
+  expect(counts).toEqual([100, 100, 53]);
+  expect(db.rows('supportRequests').map((row) => row._id)).toEqual([
+    'hold',
+    'open',
+  ]);
+});
+test('retention stops at the batch budget and rejects invalid cursors', async () => {
+  const { purgeExpiredAiCacheInternal } = await import('../dataRetention');
+  const { ctx } = makeCtx({ aiGenerationCache: [{ _id: 'k', expiresAt: 0 }] });
+  expect(
+    await purgeExpiredAiCacheInternal._handler(ctx, { batch: 10, limit: 1 })
+  ).toMatchObject({ atBatchLimit: true, continuationScheduled: false });
+  await expect(
+    purgeExpiredAiCacheInternal._handler(ctx, { batch: -1 })
+  ).rejects.toThrow('INVALID_RETENTION_BATCH');
+});

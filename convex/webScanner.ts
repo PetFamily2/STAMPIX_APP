@@ -65,6 +65,7 @@ export const getOutcome = query({
     if (args.operation === 'probe') {
       if (
         program.isActive !== true ||
+        program.isArchived === true ||
         resolveProgramLifecycle(program) !== 'active'
       ) {
         return { ...base, status: 'UNAVAILABLE' as const };

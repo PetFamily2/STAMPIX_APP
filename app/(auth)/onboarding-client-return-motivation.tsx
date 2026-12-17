@@ -1,6 +1,6 @@
 import { useMutation } from 'convex/react';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ContinueButton } from '@/components/ContinueButton';
@@ -28,6 +28,7 @@ export default function OnboardingReturnMotivationScreen() {
   const completeCustomerOnboarding = useMutation(
     api.users.completeCustomerOnboarding
   );
+  const submitting = useRef(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [completionError, setCompletionError] = useState('');
   const { completeStep, trackContinue, trackEvent } = useOnboardingTracking({
@@ -36,20 +37,21 @@ export default function OnboardingReturnMotivationScreen() {
   });
 
   const handleContinue = async () => {
-    if (isSubmitting) {
+    if (submitting.current) {
       return;
     }
-    trackContinue();
+    submitting.current = true;
     setIsSubmitting(true);
     setCompletionError('');
     try {
+      trackContinue();
       await completeCustomerOnboarding({});
       completeStep();
       trackEvent(ANALYTICS_EVENTS.onboardingCompleted, { role: 'client' });
       router.replace('/(authenticated)/(customer)/wallet');
     } catch {
+      submitting.current = false;
       setCompletionError(COMPLETION_ERROR);
-    } finally {
       setIsSubmitting(false);
     }
   };

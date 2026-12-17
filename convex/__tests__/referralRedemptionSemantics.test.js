@@ -99,7 +99,7 @@ function buildContext(programMode) {
           },
         ];
   const db = new FakeDb({
-    users: [{ _id: 'staff_1' }, { _id: 'customer_1' }],
+    users: [{ _id: 'staff_1', isActive: true }, { _id: 'customer_1' }],
     businesses: [
       {
         _id: 'business_1',

@@ -10,6 +10,11 @@ const policy = JSON.parse(
 const event = process.env.CI
   ? JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'))
   : null;
-const result = verifyReleaseSource({ cwd: process.cwd(), policy, event });
+const result = verifyReleaseSource({
+  cwd: process.cwd(),
+  policy,
+  event,
+  forExport: true,
+});
 // biome-ignore lint/suspicious/noConsole: public revision identity only.
 console.log('RELEASE_SOURCE_VERIFIED ' + JSON.stringify(result));

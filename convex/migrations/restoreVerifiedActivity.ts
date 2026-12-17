@@ -1,85 +1,115 @@
 import { v } from 'convex/values';
+import type { Id } from '../_generated/dataModel';
 import { internalMutation } from '../_generated/server';
-import { ensureBusinessOwnerStaff } from '../business';
-import {
-  ownerActivityPatch,
-  programNeedsActivityRestore,
-  selectVerifiedBusinesses,
-} from '../lib/verifiedActivityRestore';
+import { programNeedsActivityRestore } from '../lib/verifiedActivityRestore';
 
+// Prior broad recovery is complete. A list of external IDs alone can only
+// preview counts. Never infer ownership, grant staff status or revive cards.
 export const restore = internalMutation({
   args: {
     externalIds: v.array(v.string()),
+    approvedPrograms: v.optional(
+      v.array(
+        v.object({
+          businessId: v.id('businesses'),
+          ownerUserId: v.id('users'),
+          programId: v.id('loyaltyPrograms'),
+          expectedUpdatedAt: v.number(),
+        })
+      )
+    ),
+    apply: v.optional(v.boolean()),
   },
-  handler: async (ctx, { externalIds }) => {
-    const now = Date.now();
-    const uniqueIds = [...new Set(externalIds)];
-    if (uniqueIds.length === 0 || uniqueIds.length > 20) {
+  returns: v.object({
+    dryRun: v.boolean(),
+    businesses: v.number(),
+    candidates: v.number(),
+    programsActivated: v.number(),
+    businessesActivated: v.number(),
+    staffEnsured: v.number(),
+    ownersUpdated: v.number(),
+    cardsActivated: v.number(),
+  }),
+  handler: async (
+    ctx,
+    { externalIds, approvedPrograms = [], apply = false }
+  ) => {
+    if (
+      !externalIds.length ||
+      externalIds.length > 20 ||
+      new Set(externalIds).size !== externalIds.length ||
+      externalIds.some((x) => !x.trim() || x !== x.trim()) ||
+      approvedPrograms.length > 100 ||
+      (apply && !approvedPrograms.length) ||
+      new Set(approvedPrograms.map((p) => p.programId)).size !==
+        approvedPrograms.length
+    ) {
       throw new Error('VERIFIED_ACTIVITY_SCOPE_INVALID');
     }
-    const businesses = await ctx.db.query('businesses').collect();
-    const selected = selectVerifiedBusinesses(businesses, uniqueIds);
-    if (selected.length !== uniqueIds.length) {
-      throw new Error('VERIFIED_ACTIVITY_BUSINESS_MISMATCH');
-    }
-
-    let businessesActivated = 0;
-    let staffEnsured = 0;
-    let ownersUpdated = 0;
-    let programsActivated = 0;
-    let cardsActivated = 0;
-    const ownerIds = new Map<string, (typeof selected)[number]['ownerUserId']>();
-
-    for (const business of selected) {
-      if (business.isActive !== true) {
-        await ctx.db.patch(business._id, { isActive: true, updatedAt: now });
-        businessesActivated += 1;
+    const candidates = new Map<
+      Id<'loyaltyPrograms'>,
+      {
+        businessId: Id<'businesses'>;
+        ownerUserId: Id<'users'>;
+        updatedAt: number;
       }
-      await ensureBusinessOwnerStaff(ctx, business._id, business.ownerUserId, now);
-      staffEnsured += 1;
-      ownerIds.set(String(business.ownerUserId), business.ownerUserId);
-
+    >();
+    for (const id of externalIds) {
+      const matches = await ctx.db
+        .query('businesses')
+        .withIndex('by_externalId', (q) => q.eq('externalId', id))
+        .take(2);
+      const business = matches[0];
+      if (
+        matches.length !== 1 ||
+        !business?.isActive ||
+        business.closedAt !== undefined ||
+        business.permanentDeletionStatus !== undefined ||
+        !(await ctx.db.get(business.ownerUserId))?.isActive
+      ) {
+        throw new Error('VERIFIED_ACTIVITY_BUSINESS_MISMATCH');
+      }
       const programs = await ctx.db
         .query('loyaltyPrograms')
         .withIndex('by_businessId', (q) => q.eq('businessId', business._id))
-        .collect();
+        .take(101);
+      if (programs.length > 100)
+        throw new Error('VERIFIED_ACTIVITY_REVIEW_LIMIT');
       for (const program of programs) {
-        if (!programNeedsActivityRestore(program)) continue;
-        await ctx.db.patch(program._id, {
-          isActive: true,
-          status: program.status === 'archived' ? program.status : 'active',
-          updatedAt: now,
-        });
-        programsActivated += 1;
-      }
-
-      const cards = await ctx.db
-        .query('memberships')
-        .withIndex('by_businessId', (q) => q.eq('businessId', business._id))
-        .collect();
-      for (const card of cards) {
-        if (card.isActive === true) continue;
-        await ctx.db.patch(card._id, { isActive: true, updatedAt: now });
-        cardsActivated += 1;
+        if (programNeedsActivityRestore(program)) {
+          candidates.set(program._id, {
+            businessId: business._id,
+            ownerUserId: business.ownerUserId,
+            updatedAt: program.updatedAt,
+          });
+        }
       }
     }
-
-    for (const ownerId of ownerIds.values()) {
-      const owner = await ctx.db.get(ownerId);
-      if (!owner) throw new Error('VERIFIED_ACTIVITY_OWNER_MISSING');
-      const patch = ownerActivityPatch(owner, now);
-      if (Object.keys(patch).length === 0) continue;
-      await ctx.db.patch(owner._id, { ...patch, updatedAt: now });
-      ownersUpdated += 1;
+    for (const item of approvedPrograms) {
+      const current = candidates.get(item.programId);
+      if (
+        !current ||
+        current.businessId !== item.businessId ||
+        current.ownerUserId !== item.ownerUserId ||
+        current.updatedAt !== item.expectedUpdatedAt
+      )
+        throw new Error('VERIFIED_ACTIVITY_REVIEW_STALE');
     }
-
+    if (apply) {
+      const now = Date.now();
+      for (const item of approvedPrograms) {
+        await ctx.db.patch(item.programId, { isActive: true, updatedAt: now });
+      }
+    }
     return {
-      businesses: selected.length,
-      businessesActivated,
-      staffEnsured,
-      ownersUpdated,
-      programsActivated,
-      cardsActivated,
+      dryRun: !apply,
+      businesses: externalIds.length,
+      candidates: candidates.size,
+      programsActivated: apply ? approvedPrograms.length : 0,
+      businessesActivated: 0,
+      staffEnsured: 0,
+      ownersUpdated: 0,
+      cardsActivated: 0,
     };
   },
 });

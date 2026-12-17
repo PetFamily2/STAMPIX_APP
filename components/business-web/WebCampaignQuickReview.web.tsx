@@ -17,13 +17,27 @@ import {
 } from '@/lib/entitlements/errors';
 import { rtlBaseText } from '@/lib/rtl';
 
-export function WebCampaignQuickReview({
-  campaignId,
-  requestedBusinessId,
-}: {
+type ReviewProps = {
   campaignId: string;
   requestedBusinessId?: string;
-}) {
+};
+
+export function WebCampaignQuickReview(props: ReviewProps) {
+  const { activeBusinessId, activeBusiness } = useActiveBusiness();
+  // A changed business, campaign or permission must discard the entire prior form.
+  const scope = JSON.stringify([
+    activeBusinessId,
+    props.requestedBusinessId,
+    props.campaignId,
+    activeBusiness?.staffRole,
+    activeBusiness?.capabilities?.access_campaigns,
+    activeBusiness?.capabilities?.access_customers,
+    activeBusiness?.capabilities?.activate_send_campaigns,
+  ]);
+  return <ScopedReview key={scope} {...props} />;
+}
+
+function ScopedReview({ campaignId, requestedBusinessId }: ReviewProps) {
   const { activeBusinessId, activeBusiness } = useActiveBusiness();
   const router = useRouter();
   const id = campaignId as Id<'campaigns'>;
@@ -52,7 +66,7 @@ export function WebCampaignQuickReview({
   const applyStrategy = useMutation(
     api.campaigns.applyObservedCampaignStrategy
   );
-  const [confirmStrategy, setConfirmStrategy] = useState(false);
+  const [approvedProposal, setApprovedProposal] = useState<string | null>(null);
   const [stats, setStats] = useState<{
     revision: number;
     total: number;
@@ -94,19 +108,9 @@ export function WebCampaignQuickReview({
   const alive = useRef(true);
   const revision = draft?.updatedAt;
   const proposal = reviewEvidence?.proposal;
-  useEffect(() => setConfirmStrategy(false), [proposal?.key, revision]);
+  const proposalVersion = JSON.stringify([proposal?.key, revision]);
+  const confirmStrategy = !!proposal && approvedProposal === proposalVersion;
   useBusinessWebUnsavedChanges(busy || offerEnabled);
-  useEffect(() => {
-    setOfferEnabled(false);
-    setShowEconomics(false);
-    setShowResults(false);
-    setOfferLimit('');
-    setOfferBudget('');
-    setConfirmStrategy(false);
-    setProductName('');
-    setBenefitCost('');
-    setConfirmed(false);
-  }, [activeBusinessId, id]);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -114,7 +118,14 @@ export function WebCampaignQuickReview({
     };
   }, []);
   useEffect(() => {
-    if (!scoped || !activeBusinessId || revision === undefined) return;
+    if (
+      !scoped ||
+      !canView ||
+      !canViewCustomers ||
+      !activeBusinessId ||
+      revision === undefined
+    )
+      return;
     let current = true;
     setConfirmed(false);
     setStats(null);
@@ -128,7 +139,15 @@ export function WebCampaignQuickReview({
     return () => {
       current = false;
     };
-  }, [activeBusinessId, estimate, id, revision, scoped]);
+  }, [
+    activeBusinessId,
+    canView,
+    canViewCustomers,
+    estimate,
+    id,
+    revision,
+    scoped,
+  ]);
   const advanced = () => {
     if (!scoped || !activeBusinessId) return;
     router.replace({
@@ -232,12 +251,12 @@ export function WebCampaignQuickReview({
 
   return (
     <View style={styles.page}>
-      <Text style={styles.title}>{draft.type === 'winback' ? 'החזרת לקוחות' : 'אישור קמפיין'}</Text>
+      <Text style={styles.title}>
+        {draft.type === 'winback' ? 'החזרת לקוחות' : 'אישור קמפיין'}
+      </Text>
       <View style={styles.card}>
         <Text style={styles.body}>
-          {draft.automationEnabled
-            ? 'פעיל · שליחה מתמשכת'
-            : 'ממתין לאישור'}
+          {draft.automationEnabled ? 'פעיל · שליחה מתמשכת' : 'ממתין לאישור'}
         </Text>
         <Text style={styles.label}>למי?</Text>
         <Text style={styles.body}>{audience}</Text>
@@ -261,7 +280,11 @@ export function WebCampaignQuickReview({
           </Text>
         )}
         {canViewCustomers && reviewEvidence ? (
-          <PwaButton variant="quiet" label={showResults ? 'הסתרת תוצאות' : 'תוצאות קמפיין'} onPress={() => setShowResults(!showResults)} />
+          <PwaButton
+            variant="quiet"
+            label={showResults ? 'הסתרת תוצאות' : 'תוצאות קמפיין'}
+            onPress={() => setShowResults(!showResults)}
+          />
         ) : null}
         {canViewCustomers && showResults && reviewEvidence ? (
           <View style={styles.preview}>
@@ -310,7 +333,8 @@ export function WebCampaignQuickReview({
         ) : null}
         {canActivate &&
         draft.quickReviewEditable &&
-        draft.type === 'winback' && offerEnabled ? (
+        draft.type === 'winback' &&
+        offerEnabled ? (
           <>
             <PwaButton
               label={
@@ -466,7 +490,7 @@ export function WebCampaignQuickReview({
                 disabled={busy}
                 onPress={async () => {
                   if (!confirmStrategy) {
-                    setConfirmStrategy(true);
+                    setApprovedProposal(proposalVersion);
                     return;
                   }
                   if (!activeBusinessId || locked.current) return;
@@ -487,7 +511,7 @@ export function WebCampaignQuickReview({
                     locked.current = false;
                     if (alive.current) {
                       setBusy(false);
-                      setConfirmStrategy(false);
+                      setApprovedProposal(null);
                     }
                   }
                 }}

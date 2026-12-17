@@ -7,6 +7,7 @@ on:
     branches:
       - pwa/phase-3-scanner-commands-20261005
       - agent/dev-control-001
+      - fix/dev-prod-parity-20261211
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
@@ -19,7 +20,13 @@ concurrency:
 
 jobs:
   verify:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'agent/')
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+        (startsWith(github.head_ref, 'agent/') ||
+          (github.base_ref == 'fix/dev-prod-parity-20261211' &&
+            (github.head_ref == 'test/prelaunch-demo-coffee-journey' ||
+             github.head_ref == 'integration/release-hardening-20261111'))))
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -54,6 +61,12 @@ jobs:
 
       - name: Test
         run: bun test
+
+      - name: Verify onboarding choices and retry with mocked services
+        run: bun scripts/verify-customer-onboarding.jsx
+
+      - name: Verify form drafts and business switches with mocked services
+        run: bun scripts/verify-stage2-rendered.jsx
 
       - name: Type check
         run: bun run type-check

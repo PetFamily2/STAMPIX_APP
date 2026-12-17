@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import { LOGICAL_SUBSCRIPTION_PRODUCTS } from '../lib/billing/productionContract';
+import {
+  buildSumitCheckoutDraft,
+  buildSumitHostedCheckoutUrl,
+} from '../lib/billing/sumit/checkout';
+import {
+  buildSumitReturnUrls,
+  resolveSumitConfig,
+} from '../lib/billing/sumit/config';
 import { inspectSumitProductionReadiness } from '../lib/billing/sumit/productionPreflight';
 import { runRegisteredHandler } from '../lib/runRegisteredHandler';
 import { getSUMITProductionReadiness } from '../sumitBilling';
@@ -127,4 +135,53 @@ describe('SUMIT production read-only preflight', () => {
       ).liveCheckoutEnabled
     ).toBe(false);
   });
+});
+
+test('rehearse all six checkout and return contracts in memory, without opening checkout', () => {
+  const env = fixture();
+  const config = resolveSumitConfig(env);
+  expect(config.liveCheckoutEnabled).toBe(false);
+  expect(config.liveApiEnabled).toBe(false);
+  const links = new Set();
+  for (const offer of inspectSumitProductionReadiness(env).products) {
+    const [plan, billingPeriod] = offer.logicalProductId.split('_');
+    const draft = buildSumitCheckoutDraft({
+      checkoutId: 'su_offline_rehearsal_' + offer.logicalProductId,
+      businessId: 'fixture',
+      ownerUserId: 'owner',
+      actorUserId: 'owner',
+      businessActive: true,
+      plan,
+      billingPeriod,
+      now: 1,
+    });
+    expect(draft.logicalProductId).toBe(offer.logicalProductId);
+    const hostedUrl = config.products[draft.logicalProductId].hostedUrl;
+    const link = new URL(buildSumitHostedCheckoutUrl({ hostedUrl, ...draft }));
+    expect(link.origin).toBe('https://pay.sumit.co.il');
+    expect(link.searchParams.getAll('externalidentifier')).toEqual([
+      draft.checkoutId,
+    ]);
+    expect(link.searchParams.getAll('fixedprice')).toEqual([
+      String(offer.amount),
+    ]);
+    links.add(link.pathname);
+  }
+  expect(links.size).toBe(6);
+  expect(buildSumitReturnUrls(config.webOrigin)).toEqual({
+    success: 'https://business.stampaix.com/billing/sumit/success',
+    cancel: 'https://business.stampaix.com/billing/sumit/cancel',
+  });
+});
+
+test.each([
+  '%2Fpage',
+  'a//b',
+])('reject ambiguous production page paths %s', (path) => {
+  const result = inspectSumitProductionReadiness(
+    fixture((products) => {
+      products.pro_yearly.hostedUrl = 'https://pay.sumit.co.il/' + path;
+    })
+  );
+  expect(result.blockers).toContain('SUMIT_PRODUCTION_PAGE_INVALID:pro_yearly');
 });

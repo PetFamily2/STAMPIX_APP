@@ -103,7 +103,8 @@ export async function requireBusinessAndProgram(
   if (
     !program ||
     program.isActive !== true ||
-    programLifecycle === 'draft' ||
+    programLifecycle !== 'active' ||
+    program.isArchived === true ||
     program.businessId !== businessId
   ) {
     throw new Error('PROGRAM_NOT_FOUND');
@@ -124,6 +125,7 @@ export async function requireActorIsActiveStaffForBusiness(
   businessId: Id<'businesses'>
 ) {
   const actor = await requireCurrentUser(ctx);
+  if (actor.isActive !== true) throw new Error('NOT_AUTHORIZED');
 
   const membership = await ctx.db
     .query('businessStaff')
@@ -136,7 +138,11 @@ export async function requireActorIsActiveStaffForBusiness(
     throw new Error('NOT_AUTHORIZED');
   }
 
-  if (resolveStaffStatus(membership) !== 'active') {
+  if (
+    membership.isActive !== true ||
+    resolveStaffStatus(membership) !== 'active' ||
+    (membership.status !== undefined && membership.status !== 'active')
+  ) {
     throw new Error('NOT_AUTHORIZED');
   }
 
