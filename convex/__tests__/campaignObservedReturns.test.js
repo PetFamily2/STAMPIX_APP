@@ -33,7 +33,8 @@ describe('management campaign observed returns', () => {
       run,
       logs: [log('a'), log('b')],
       events: [
-        event('a'), event('a'),
+        event('a'),
+        event('a'),
         event('b', { reversalEventId: 'undo' }),
         event('c'),
         event('a', { type: 'REWARD_REDEEMED' }),
@@ -41,31 +42,53 @@ describe('management campaign observed returns', () => {
       ],
       now: sentAt + 15 * day,
     });
-    expect(result).toEqual({ returnedCustomers14d: 1, rewardRedemptions14d: 1 });
+    expect(result).toEqual({
+      returnedCustomers14d: 1,
+      rewardRedemptions14d: 1,
+    });
   });
 
   test('does not invent a summary when the cohort is partial or duplicated', () => {
     for (const logs of [[log('a')], [log('a'), log('a')]]) {
-      expect(measureManagementCampaignReturns({
-        run, logs, events: [], now: sentAt + 15 * day,
-      })).toBeNull();
+      expect(
+        measureManagementCampaignReturns({
+          run,
+          logs,
+          events: [],
+          now: sentAt + 15 * day,
+        })
+      ).toBeNull();
     }
   });
 
   test('waits for the full window after the actual last insertion', () => {
     const logs = [log('a'), log('b', { _creationTime: sentAt + day })];
-    expect(measureManagementCampaignReturns({
-      run, logs, events: [], now: sentAt + 14 * day,
-    })).toBeNull();
-    expect(measureManagementCampaignReturns({
-      run, logs, events: [event('b')], now: sentAt + 15 * day,
-    })).toEqual({ returnedCustomers14d: 0, rewardRedemptions14d: 0 });
+    expect(
+      measureManagementCampaignReturns({
+        run,
+        logs,
+        events: [],
+        now: sentAt + 14 * day,
+      })
+    ).toBeNull();
+    expect(
+      measureManagementCampaignReturns({
+        run,
+        logs,
+        events: [event('b')],
+        now: sentAt + 15 * day,
+      })
+    ).toEqual({ returnedCustomers14d: 0, rewardRedemptions14d: 0 });
   });
 
   test('does not treat prepared Smart Manager delivery as legacy logs', () => {
-    expect(measureManagementCampaignReturns({
-      run: { ...run, executionKind: 'smart_manager_v1' },
-      logs: [log('a'), log('b')], events: [], now: sentAt + 15 * day,
-    })).toBeNull();
+    expect(
+      measureManagementCampaignReturns({
+        run: { ...run, executionKind: 'smart_manager_v1' },
+        logs: [log('a'), log('b')],
+        events: [],
+        now: sentAt + 15 * day,
+      })
+    ).toBeNull();
   });
 });

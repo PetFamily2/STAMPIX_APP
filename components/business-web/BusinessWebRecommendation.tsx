@@ -18,8 +18,8 @@ import { PwaButton } from '@/components/pwa-ui/PwaButton';
 import { AppText as Text } from '@/components/ui/AppText';
 import { api } from '@/convex/_generated/api';
 import type { Id } from '@/convex/_generated/dataModel';
-import { Alert } from '@/lib/alert';
 import { useActiveBusiness } from '@/hooks/useActiveBusiness';
+import { Alert } from '@/lib/alert';
 import { track } from '@/lib/analytics';
 import { ANALYTICS_EVENTS } from '@/lib/analytics/events';
 import { isRecommendationResponseForActiveBusiness } from '@/lib/dashboardBusinessIntegrity';
@@ -296,7 +296,10 @@ function RecommendationBody({
           ) {
             throw new Error('STALE_RECOMMENDATION_GUIDE');
           }
-          const href = webHrefFromRecommendationTarget(target, canPrepareWinback);
+          const href = webHrefFromRecommendationTarget(
+            target,
+            canPrepareWinback
+          );
           if (!href) {
             throw new Error('UNSUPPORTED_WEB_DESTINATION');
           }
@@ -525,17 +528,26 @@ function RecommendationCopy({
   stored: StoredRecommendation | null;
 }) {
   const title = choice.kind === 'rule' ? rule?.title : stored?.title;
-  const winback = choice.kind === 'rule' && rule?.stableId === 'retention.reengage_inactive' && rule.action.type === 'open_customers_segment' && canPrepareWinback;
-  const body = winback && rule?.count != null
-    ? `${rule.count} לקוחות לא ביקרו לאחרונה. כדאי להזמין אותם לחזור.`
-    : choice.kind === 'rule' ? rule?.reason : stored?.body;
+  const winback =
+    choice.kind === 'rule' &&
+    rule?.stableId === 'retention.reengage_inactive' &&
+    rule.action.type === 'open_customers_segment' &&
+    canPrepareWinback;
+  const body =
+    winback && rule?.count != null
+      ? `${rule.count} לקוחות לא ביקרו לאחרונה. כדאי להזמין אותם לחזור.`
+      : choice.kind === 'rule'
+        ? rule?.reason
+        : stored?.body;
   const recordLabel =
     choice.kind === 'rule'
       ? rule?.ctaLabel
       : stored?.primaryCta?.label || stored?.ctaLabel;
-  const visualLabel = winback ? 'הכנת קמפיין החזרה' :
-    choice.kind === 'rule' && rule
-      ? rule.action.type === 'open_customers_segment' || rule.stableId === 'retention.reengage_inactive'
+  const visualLabel = winback
+    ? 'הכנת קמפיין החזרה'
+    : choice.kind === 'rule' && rule
+      ? rule.action.type === 'open_customers_segment' ||
+        rule.stableId === 'retention.reengage_inactive'
         ? recordLabel
         : getRecommendationVisualCtaLabel(rule.action)
       : recordLabel;

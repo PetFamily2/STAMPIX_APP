@@ -900,7 +900,9 @@ export function BusinessWebTeam() {
                 <View style={styles.roleOptions}>
                   <RoleOption
                     disabled={
-                      isInviting || Boolean(inviteSuccess) || inviteMode === 'qr'
+                      isInviting ||
+                      Boolean(inviteSuccess) ||
+                      inviteMode === 'qr'
                     }
                     label="עובד"
                     onPress={() => setInviteRole('staff')}
@@ -909,7 +911,9 @@ export function BusinessWebTeam() {
                   {actorRole === 'owner' ? (
                     <RoleOption
                       disabled={
-                        isInviting || Boolean(inviteSuccess) || inviteMode === 'qr'
+                        isInviting ||
+                        Boolean(inviteSuccess) ||
+                        inviteMode === 'qr'
                       }
                       label="מנהל"
                       onPress={() => setInviteRole('manager')}
@@ -931,7 +935,10 @@ export function BusinessWebTeam() {
                   >
                     <QrCode color="#FFFFFF" size={20} />
                     <Text
-                      style={[styles.primaryButtonText, styles.inviteActionLabel]}
+                      style={[
+                        styles.primaryButtonText,
+                        styles.inviteActionLabel,
+                      ]}
                     >
                       סריקת QR של העובד
                     </Text>
@@ -961,7 +968,9 @@ export function BusinessWebTeam() {
               ) : null}
               {!inviteSuccess && inviteMode === 'qr' ? (
                 <>
-                  <Text style={styles.inviteMeta}>סרקו את ה־QR האישי של העובד</Text>
+                  <Text style={styles.inviteMeta}>
+                    סרקו את ה־QR האישי של העובד
+                  </Text>
                   <QrScanner
                     key={scannerResetKey}
                     resetKey={scannerResetKey}
@@ -998,31 +1007,34 @@ export function BusinessWebTeam() {
                 </Text>
               ) : null}
               {inviteSuccess ? (
-                <View accessibilityLiveRegion="polite" style={styles.successBox}>
+                <View
+                  accessibilityLiveRegion="polite"
+                  style={styles.successBox}
+                >
                   <Check color={TOKENS.colors.success} size={20} />
                   <Text style={styles.successText}>{inviteSuccess}</Text>
                 </View>
               ) : null}
               {inviteSuccess || inviteMode === 'qr' ? (
-              <View style={styles.modalActions}>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={isInviting}
-                  onPress={() => {
-                    if (inviteSuccess || inviteMode === 'choose') {
-                      closeInvite();
-                    } else {
-                      setInviteMode('choose');
-                      setInviteError('');
-                    }
-                  }}
-                  style={styles.secondaryButton}
-                >
-                  <Text style={styles.secondaryButtonText}>
-                    {inviteSuccess ? 'סיום' : 'חזרה'}
-                  </Text>
-                </Pressable>
-              </View>
+                <View style={styles.modalActions}>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={isInviting}
+                    onPress={() => {
+                      if (inviteSuccess || inviteMode === 'choose') {
+                        closeInvite();
+                      } else {
+                        setInviteMode('choose');
+                        setInviteError('');
+                      }
+                    }}
+                    style={styles.secondaryButton}
+                  >
+                    <Text style={styles.secondaryButtonText}>
+                      {inviteSuccess ? 'סיום' : 'חזרה'}
+                    </Text>
+                  </Pressable>
+                </View>
               ) : null}
             </ScrollView>
           </BusinessWebDialog>

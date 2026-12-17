@@ -11,8 +11,13 @@ export function recommendCampaignReview(input: {
 }) {
   const contacted = input.run.deliveredCount;
   const returned = input.measurement.returnedCustomers14d;
-  if (!Number.isInteger(contacted) || contacted < 1 ||
-      !Number.isInteger(returned) || returned < 0 || returned > contacted) {
+  if (
+    !Number.isInteger(contacted) ||
+    contacted < 1 ||
+    !Number.isInteger(returned) ||
+    returned < 0 ||
+    returned > contacted
+  ) {
     return null;
   }
   const state =
@@ -38,22 +43,36 @@ export function estimateIncentiveBreakEven(input: {
   incentiveCostPerRedemption: number;
   expectedRedemptions: number;
 }) {
-  const { contributionPerIncrementalVisit, incentiveCostPerRedemption, expectedRedemptions } = input;
-  if (!Number.isFinite(contributionPerIncrementalVisit) ||
-      contributionPerIncrementalVisit <= 0 ||
-      !Number.isFinite(incentiveCostPerRedemption) ||
-      incentiveCostPerRedemption < 0 ||
-      !Number.isSafeInteger(expectedRedemptions) || expectedRedemptions < 0) return null;
+  const {
+    contributionPerIncrementalVisit,
+    incentiveCostPerRedemption,
+    expectedRedemptions,
+  } = input;
+  if (
+    !Number.isFinite(contributionPerIncrementalVisit) ||
+    contributionPerIncrementalVisit <= 0 ||
+    !Number.isFinite(incentiveCostPerRedemption) ||
+    incentiveCostPerRedemption < 0 ||
+    !Number.isSafeInteger(expectedRedemptions) ||
+    expectedRedemptions < 0
+  )
+    return null;
   const totalCost = incentiveCostPerRedemption * expectedRedemptions;
-  const incrementalVisits = Math.ceil(totalCost / contributionPerIncrementalVisit);
-  if (!Number.isFinite(totalCost) || !Number.isSafeInteger(incrementalVisits)) return null;
+  const incrementalVisits = Math.ceil(
+    totalCost / contributionPerIncrementalVisit
+  );
+  if (!Number.isFinite(totalCost) || !Number.isSafeInteger(incrementalVisits))
+    return null;
   return { totalCost, incrementalVisits };
 }
 
-
 // Freeze the actual strategy, not updatedAt (which also changes on delivery).
-export function campaignStrategyFingerprint(campaign: Pick<Doc<'campaigns'>,
-  'type' | 'programId' | 'rules' | 'messageTitle' | 'messageBody' | 'channels'>) {
+export function campaignStrategyFingerprint(
+  campaign: Pick<
+    Doc<'campaigns'>,
+    'type' | 'programId' | 'rules' | 'messageTitle' | 'messageBody' | 'channels'
+  >
+) {
   return hashSmartManagerValue({
     version: 'campaign-strategy-v1',
     type: campaign.type,
@@ -79,12 +98,17 @@ export function learnFromComparableCampaignCohorts(input: {
   let returned = 0;
   let cohortCount = 0;
   for (const cohort of input.cohorts) {
-    if (cohort.fingerprint !== input.fingerprint ||
-        !Number.isInteger(cohort.contacted) || cohort.contacted < 1 ||
-        !Number.isInteger(cohort.returned) || cohort.returned < 0 ||
-        cohort.returned > cohort.contacted ||
-        new Set(cohort.recipientIds).size !== cohort.contacted ||
-        cohort.recipientIds.some((id) => seen.has(id))) continue;
+    if (
+      cohort.fingerprint !== input.fingerprint ||
+      !Number.isInteger(cohort.contacted) ||
+      cohort.contacted < 1 ||
+      !Number.isInteger(cohort.returned) ||
+      cohort.returned < 0 ||
+      cohort.returned > cohort.contacted ||
+      new Set(cohort.recipientIds).size !== cohort.contacted ||
+      cohort.recipientIds.some((id) => seen.has(id))
+    )
+      continue;
     for (const id of cohort.recipientIds) seen.add(id);
     contacted += cohort.contacted;
     returned += cohort.returned;
@@ -94,16 +118,27 @@ export function learnFromComparableCampaignCohorts(input: {
     cohortCount,
     contacted,
     returned,
-    state: cohortCount < 2 || contacted < CAMPAIGN_REVIEW_MIN_COHORT
-      ? ('insufficient_evidence' as const)
-      : returned === 0
-        ? ('review_strategy' as const)
-        : ('observe' as const),
+    state:
+      cohortCount < 2 || contacted < CAMPAIGN_REVIEW_MIN_COHORT
+        ? ('insufficient_evidence' as const)
+        : returned === 0
+          ? ('review_strategy' as const)
+          : ('observe' as const),
   };
 }
 
-export function buildCampaignInboxSnapshot(campaign: Pick<Doc<'campaigns'>,
-  'type' | 'programId' | 'rules' | 'messageTitle' | 'messageBody' | 'channels' | 'title'>) {
+export function buildCampaignInboxSnapshot(
+  campaign: Pick<
+    Doc<'campaigns'>,
+    | 'type'
+    | 'programId'
+    | 'rules'
+    | 'messageTitle'
+    | 'messageBody'
+    | 'channels'
+    | 'title'
+  >
+) {
   return {
     title: campaign.messageTitle ?? campaign.title ?? 'עדכון חדש מהעסק',
     body: campaign.messageBody ?? 'יש לכם עדכון חדש. היכנסו לצפות בפרטים.',
@@ -113,12 +148,18 @@ export function buildCampaignInboxSnapshot(campaign: Pick<Doc<'campaigns'>,
 
 // Every delivery in the exact verified cohort must have the same frozen
 // strategy. Legacy inbox entries without snapshots cannot authorize learning.
-export function readCohortStrategyFingerprint(logs: Pick<Doc<'messageLog'>, 'inboxPayload'>[]) {
+export function readCohortStrategyFingerprint(
+  logs: Pick<Doc<'messageLog'>, 'inboxPayload'>[]
+) {
   let fingerprint: string | undefined;
   for (const log of logs) {
     const value = log.inboxPayload?.campaignStrategyFingerprint;
-    if (typeof value !== 'string' || !value.startsWith('sm_sha256_') ||
-        (fingerprint !== undefined && fingerprint !== value)) return undefined;
+    if (
+      typeof value !== 'string' ||
+      !value.startsWith('sm_sha256_') ||
+      (fingerprint !== undefined && fingerprint !== value)
+    )
+      return undefined;
     fingerprint = value;
   }
   return fingerprint;

@@ -1642,9 +1642,7 @@ export default function CampaignDraftEditorScreen() {
 
   return (
     <SafeAreaView className={webClassName('flex-1 bg-[#E9F0FF]')} edges={[]}>
-      <View
-        className="flex-1"
-      >
+      <View className="flex-1">
         <ScrollView
           ref={guideScrollRef}
           stickyHeaderIndices={[0]}

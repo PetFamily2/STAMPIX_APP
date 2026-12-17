@@ -138,9 +138,7 @@ export default function NewLoyaltyCardScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-[#E9F0FF]" edges={[]}>
-      <View
-        className="flex-1"
-      >
+      <View className="flex-1">
         <ScrollView
           stickyHeaderIndices={[0]}
           keyboardShouldPersistTaps="handled"

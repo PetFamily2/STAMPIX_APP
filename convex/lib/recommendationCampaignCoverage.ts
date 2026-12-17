@@ -1,4 +1,7 @@
-import { type CampaignStateInput, classifyCampaignState } from './campaignState';
+import {
+  type CampaignStateInput,
+  classifyCampaignState,
+} from './campaignState';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -26,18 +29,26 @@ function positiveDays(value: unknown) {
 }
 
 function hasDeliveryChannel(campaign: CampaignCoverageRow) {
-  return Array.isArray(campaign.channels) &&
-    campaign.channels.some((channel) => channel === 'in_app' || channel === 'push');
+  return (
+    Array.isArray(campaign.channels) &&
+    campaign.channels.some(
+      (channel) => channel === 'in_app' || channel === 'push'
+    )
+  );
 }
 
-export function getActiveWinbackDays(campaign: CampaignCoverageRow, now: number) {
+export function getActiveWinbackDays(
+  campaign: CampaignCoverageRow,
+  now: number
+) {
   const rule = record(campaign.rules);
   if (
     campaign.type !== 'winback' ||
     classifyCampaignState(campaign, { now }).state !== 'recurring' ||
     !hasDeliveryChannel(campaign) ||
     rule?.audience !== 'inactive_days'
-  ) return null;
+  )
+    return null;
   return positiveDays(rule.daysInactive);
 }
 
@@ -69,7 +80,10 @@ export function getConfiguredWinbackCoverage(args: {
     } else {
       const programId = String(campaign.programId);
       if (!args.activeProgramIds.has(programId)) continue;
-      byProgram.set(programId, Math.min(byProgram.get(programId) ?? Infinity, days));
+      byProgram.set(
+        programId,
+        Math.min(byProgram.get(programId) ?? Infinity, days)
+      );
     }
   }
   const configured = Number.isFinite(globalDays) || byProgram.size > 0;
@@ -82,11 +96,18 @@ export function getConfiguredWinbackCoverage(args: {
       const lastVisit = args.atRiskLastVisitByCustomer.get(userId);
       const lastMembershipActivity =
         membership.lastStampAt ?? membership.updatedAt ?? membership.createdAt;
-      if (lastVisit === undefined || lastMembershipActivity === undefined ||
-          !Number.isFinite(lastVisit) || !Number.isFinite(lastMembershipActivity)) continue;
+      if (
+        lastVisit === undefined ||
+        lastMembershipActivity === undefined ||
+        !Number.isFinite(lastVisit) ||
+        !Number.isFinite(lastMembershipActivity)
+      )
+        continue;
       const days = Math.min(globalDays, byProgram.get(programId) ?? Infinity);
-      if (Number.isFinite(days) &&
-          args.now - Math.max(lastVisit, lastMembershipActivity) >= days * DAY_MS) {
+      if (
+        Number.isFinite(days) &&
+        args.now - Math.max(lastVisit, lastMembershipActivity) >= days * DAY_MS
+      ) {
         covered.add(userId);
       }
     }
@@ -96,7 +117,9 @@ export function getConfiguredWinbackCoverage(args: {
 
 type CreationTarget = 'first' | 'winback' | 'welcome';
 
-export function storedCampaignCreationTarget(stateKey: string): CreationTarget | null {
+export function storedCampaignCreationTarget(
+  stateKey: string
+): CreationTarget | null {
   switch (stateKey) {
     case 'LOW_BEHAVIORAL_SIGNAL':
     case 'LOW_FEATURE_ADOPTION':
@@ -132,19 +155,33 @@ export function isStoredCampaignCreationStillNeeded(args: {
 }) {
   const target = storedCampaignCreationTarget(args.stateKey);
   if (!target) return true;
-  if (args.sourceComplete === false || args.activeProgramIds.length === 0) return false;
-  const targetProgramId = args.targetProgramId == null ? null : String(args.targetProgramId);
-  if (targetProgramId !== null && !args.activeProgramIds.includes(targetProgramId)) return false;
-  const sentRuns = (args.runs ?? []).filter((run) =>
-    typeof run.sentAt === 'number' && Number.isFinite(run.sentAt) && run.sentAt <= args.now
+  if (args.sourceComplete === false || args.activeProgramIds.length === 0)
+    return false;
+  const targetProgramId =
+    args.targetProgramId == null ? null : String(args.targetProgramId);
+  if (
+    targetProgramId !== null &&
+    !args.activeProgramIds.includes(targetProgramId)
+  )
+    return false;
+  const sentRuns = (args.runs ?? []).filter(
+    (run) =>
+      typeof run.sentAt === 'number' &&
+      Number.isFinite(run.sentAt) &&
+      run.sentAt <= args.now
   );
   const sentIds = new Set(sentRuns.map((run) => String(run.campaignId)));
   if (target === 'first' && sentRuns.length > 0) return false;
-  if (target === 'welcome' && sentRuns.some((run) =>
-    run.campaignType === 'welcome' &&
-    (args.stateKey === 'NO_WELCOME_CAMPAIGN' ||
-      Number(run.sentAt) >= args.now - 45 * DAY_MS)
-  )) return false;
+  if (
+    target === 'welcome' &&
+    sentRuns.some(
+      (run) =>
+        run.campaignType === 'welcome' &&
+        (args.stateKey === 'NO_WELCOME_CAMPAIGN' ||
+          Number(run.sentAt) >= args.now - 45 * DAY_MS)
+    )
+  )
+    return false;
 
   const matching = args.campaigns.filter((campaign) => {
     const state = classifyCampaignState(campaign, {
@@ -157,13 +194,19 @@ export function isStoredCampaignCreationStillNeeded(args: {
     if (campaign.type !== target || !hasDeliveryChannel(campaign)) return false;
     const rule = record(campaign.rules);
     return target === 'winback'
-      ? rule?.audience === 'inactive_days' && positiveDays(rule.daysInactive) !== null
-      : rule?.audience === 'new_customers' && positiveDays(rule.joinedWithinDays) !== null;
+      ? rule?.audience === 'inactive_days' &&
+          positiveDays(rule.daysInactive) !== null
+      : rule?.audience === 'new_customers' &&
+          positiveDays(rule.joinedWithinDays) !== null;
   });
   if (target === 'first') return matching.length === 0;
   if (matching.some((campaign) => campaign.programId == null)) return false;
-  const coveredPrograms = new Set(matching.map((campaign) => String(campaign.programId)));
+  const coveredPrograms = new Set(
+    matching.map((campaign) => String(campaign.programId))
+  );
   return targetProgramId !== null
     ? !coveredPrograms.has(targetProgramId)
-    : !args.activeProgramIds.every((programId) => coveredPrograms.has(programId));
+    : !args.activeProgramIds.every((programId) =>
+        coveredPrograms.has(programId)
+      );
 }

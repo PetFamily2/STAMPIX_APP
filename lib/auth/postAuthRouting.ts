@@ -105,7 +105,11 @@ export function resolvePostAuthRoute({
     return { status: 'loading' };
   }
 
-  if (typeof user.customerOnboardedAt !== 'number' || !Number.isFinite(user.customerOnboardedAt) || user.customerOnboardedAt <= 0) {
+  if (
+    typeof user.customerOnboardedAt !== 'number' ||
+    !Number.isFinite(user.customerOnboardedAt) ||
+    user.customerOnboardedAt <= 0
+  ) {
     return { status: 'route', href: POST_AUTH_ROUTES.nameCapture };
   }
 

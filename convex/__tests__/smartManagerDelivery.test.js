@@ -345,7 +345,9 @@ async function claim(fixture) {
 async function seedHistoricalDispatch(fixture) {
   const run = await fixture.db.get(fixture.run._id);
   const recipients = [];
-  for (const initial of fixture.recipients.filter((item) => item.channel === 'push').slice(0, SMART_MANAGER_DELIVERY_BATCH_SIZE)) {
+  for (const initial of fixture.recipients
+    .filter((item) => item.channel === 'push')
+    .slice(0, SMART_MANAGER_DELIVERY_BATCH_SIZE)) {
     const recipient = await fixture.db.get(initial._id);
     const leaseGeneration = (recipient.leaseGeneration ?? 0) + 1;
     const attemptCount = (recipient.attemptCount ?? 0) + 1;
@@ -356,7 +358,10 @@ async function seedHistoricalDispatch(fixture) {
       attemptNumber: attemptCount,
       leaseGeneration,
     });
-    const leaseToken = buildSmartManagerDeliveryLeaseToken({ attemptId, claimedAt: Date.now() });
+    const leaseToken = buildSmartManagerDeliveryLeaseToken({
+      attemptId,
+      claimedAt: Date.now(),
+    });
     await fixture.db.patch(recipient._id, {
       executionState: 'dispatching',
       attemptCount,
@@ -664,7 +669,10 @@ describe('Smart Manager push execution and fallback', () => {
   test('23 approved historical push uses one durable browser inbox fallback without a send', async () => {
     const fixture = makeFixture(['push']);
     let requestCount = 0;
-    globalThis.fetch = async () => { requestCount++; throw new Error('network must not be used'); };
+    globalThis.fetch = async () => {
+      requestCount++;
+      throw new Error('network must not be used');
+    };
     await start(fixture);
     expect((await claim(fixture)).status).toBe('complete');
     await claim(fixture);
@@ -898,7 +906,9 @@ describe('Smart Manager leases, retries, and finalization', () => {
     const fixture = makeFixture(Array.from({ length: 30 }, () => 'push'));
     await start(fixture);
     await claim(fixture);
-    expect(fixture.db.rows('messageLog')).toHaveLength(SMART_MANAGER_DELIVERY_BATCH_SIZE);
+    expect(fixture.db.rows('messageLog')).toHaveLength(
+      SMART_MANAGER_DELIVERY_BATCH_SIZE
+    );
   });
 
   test('40 partial batch leaves run resumable', async () => {
@@ -1328,7 +1338,6 @@ describe('Smart Manager provider boundary and closed semantics', () => {
     expect(isSmartManagerRecipientTerminal('dispatching')).toBe(false);
     expect(isSmartManagerRecipientTerminal('push_accepted')).toBe(true);
   });
-
 });
 
 test('Smart Manager rechecks other campaign contact at dispatch time', async () => {
@@ -1346,5 +1355,7 @@ test('Smart Manager rechecks other campaign contact at dispatch time', async () 
   expect(result.status).not.toBe('claimed');
   const recipient = await fixture.db.get(fixture.recipients[0]._id);
   expect(recipient.executionState).toBe('not_contactable');
-  expect((await fixture.db.get(fixture.run._id)).deliveryCounters.pushAcceptedCount).toBe(0);
+  expect(
+    (await fixture.db.get(fixture.run._id)).deliveryCounters.pushAcceptedCount
+  ).toBe(0);
 });

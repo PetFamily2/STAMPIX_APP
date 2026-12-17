@@ -4,20 +4,23 @@ import { type Href, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { AppText as Text } from '@/components/ui/AppText';
 import { BusinessWebDialog } from '@/components/business-web/BusinessWebDialog';
+import { AppText as Text } from '@/components/ui/AppText';
 import { PaintedPressable } from '@/components/ui/PaintedPressable';
 import { useSessionContext, useUser } from '@/contexts/UserContext';
 import { api } from '@/convex/_generated/api';
-import { resolveOAuthCallbackConsent } from '@/lib/auth/oauthCallbackConsent';
 import { useActiveBusiness } from '@/hooks/useActiveBusiness';
+import { resolveOAuthCallbackConsent } from '@/lib/auth/oauthCallbackConsent';
 import {
   isPostAuthTransitionPending,
   POST_AUTH_ROUTES,
   resolvePlatformPostAuthHref,
   resolvePostAuthRoute,
 } from '@/lib/auth/postAuthRouting';
-import { getPendingStaffLink, staffLinkHref } from '@/lib/deeplink/pendingStaffLink';
+import {
+  getPendingStaffLink,
+  staffLinkHref,
+} from '@/lib/deeplink/pendingStaffLink';
 import {
   productAccent,
   webAccentFill,
@@ -54,17 +57,25 @@ export default function OAuthCallbackScreen() {
       ? { expectedUserId: currentUser._id }
       : 'skip'
   );
-  const consent = resolveOAuthCallbackConsent(Platform.OS === 'web' ? entry : undefined, legalSource, currentWebTerms);
+  const consent = resolveOAuthCallbackConsent(
+    Platform.OS === 'web' ? entry : undefined,
+    legalSource,
+    currentWebTerms
+  );
   const acceptanceSource = consent.kind === 'signup' ? consent.source : null;
   const [hasRecordedTerms, setHasRecordedTerms] = useState(false);
-  const [isSubmittingExplicitConsent, setIsSubmittingExplicitConsent] = useState(false);
+  const [isSubmittingExplicitConsent, setIsSubmittingExplicitConsent] =
+    useState(false);
   const [explicitConsentError, setExplicitConsentError] = useState(false);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasNavigatedRef = useRef(false);
   // Preserve the original onboarding draft gate after the callback takes
   // ownership of navigation from the web auth layout.
-  const shouldLoadBusinessDraft = existingEntry && isAuthenticated &&
-    currentUser?.customerOnboardedAt != null && currentUser.businessOnboardedAt == null;
+  const shouldLoadBusinessDraft =
+    existingEntry &&
+    isAuthenticated &&
+    currentUser?.customerOnboardedAt != null &&
+    currentUser.businessOnboardedAt == null;
   const businessDraft = useQuery(
     api.onboarding.getMyBusinessOnboardingDraft,
     shouldLoadBusinessDraft ? { flow: 'default' } : 'skip'
@@ -89,17 +100,21 @@ export default function OAuthCallbackScreen() {
     user: resolverUser,
     sessionContext,
     activeBusinessId,
-    isBusinessOnboardingLoading: shouldLoadBusinessDraft && businessDraft === undefined,
+    isBusinessOnboardingLoading:
+      shouldLoadBusinessDraft && businessDraft === undefined,
     hasInProgressBusinessOnboarding: businessDraft?.status === 'in_progress',
   });
   // Existing accounts without canonical prior onboarding must not bypass it
   // through the web business fallback or a timestamp created by this callback.
-  const resolution = existingEntry && nativeResolution.status === 'route' &&
-      nativeResolution.href === POST_AUTH_ROUTES.nameCapture
-    ? nativeResolution
-    : resolvePlatformPostAuthHref(Platform.OS, nativeResolution);
+  const resolution =
+    existingEntry &&
+    nativeResolution.status === 'route' &&
+    nativeResolution.href === POST_AUTH_ROUTES.nameCapture
+      ? nativeResolution
+      : resolvePlatformPostAuthHref(Platform.OS, nativeResolution);
   const isLegalAcceptancePending =
-    consent.kind !== 'complete' && (consent.kind !== 'signup' || !hasRecordedTerms);
+    consent.kind !== 'complete' &&
+    (consent.kind !== 'signup' || !hasRecordedTerms);
 
   useEffect(() => {
     if (
@@ -166,11 +181,15 @@ export default function OAuthCallbackScreen() {
 
     hasNavigatedRef.current = true;
     clearPostAuthTimeout();
-    const pending = Platform.OS === 'web' && currentUser?.customerOnboardedAt != null &&
-        (!existingEntry || resolution.href !== POST_AUTH_ROUTES.nameCapture)
-      ? getPendingStaffLink()
-      : null;
-    router.replace((pending ? staffLinkHref(pending) : resolution.href) as Href);
+    const pending =
+      Platform.OS === 'web' &&
+      currentUser?.customerOnboardedAt != null &&
+      (!existingEntry || resolution.href !== POST_AUTH_ROUTES.nameCapture)
+        ? getPendingStaffLink()
+        : null;
+    router.replace(
+      (pending ? staffLinkHref(pending) : resolution.href) as Href
+    );
   }, [
     clearPostAuthTimeout,
     currentUser?.customerOnboardedAt,
@@ -182,8 +201,14 @@ export default function OAuthCallbackScreen() {
   ]);
 
   const handleExplicitConsent = async () => {
-    if (!existingEntry || consent.kind !== 'explicit' || !isAuthenticated || !currentUser ||
-        acceptanceStartedRef.current) return;
+    if (
+      !existingEntry ||
+      consent.kind !== 'explicit' ||
+      !isAuthenticated ||
+      !currentUser ||
+      acceptanceStartedRef.current
+    )
+      return;
     acceptanceStartedRef.current = true;
     setIsSubmittingExplicitConsent(true);
     setExplicitConsentError(false);
@@ -209,18 +234,40 @@ export default function OAuthCallbackScreen() {
     hasNavigatedRef.current = true;
     clearPostAuthTimeout();
     if ((existingEntry || consent.kind === 'blocked') && isAuthenticated) {
-      try { await signOut(); }
-      catch { hasNavigatedRef.current = false; return; }
+      try {
+        await signOut();
+      } catch {
+        hasNavigatedRef.current = false;
+        return;
+      }
     }
-    router.replace(existingEntry || consent.kind === 'blocked' ? '/(auth)/sign-in' : '/(auth)/sign-up');
-  }, [clearPostAuthTimeout, consent.kind, existingEntry, isAuthenticated, router, signOut]);
+    router.replace(
+      existingEntry || consent.kind === 'blocked'
+        ? '/(auth)/sign-in'
+        : '/(auth)/sign-up'
+    );
+  }, [
+    clearPostAuthTimeout,
+    consent.kind,
+    existingEntry,
+    isAuthenticated,
+    router,
+    signOut,
+  ]);
   const dismissExplicitConsent = useCallback(() => {
     void handleReturnToSignUp();
   }, [handleReturnToSignUp]);
 
-  const showExplicit = consent.kind === 'explicit' && isAuthenticated && !!currentUser && !isUserLoading;
+  const showExplicit =
+    consent.kind === 'explicit' &&
+    isAuthenticated &&
+    !!currentUser &&
+    !isUserLoading;
   const showFailure =
-    consent.kind === 'blocked' || (didTimeout && (resolution.status !== 'route' || (isLegalAcceptancePending && !showExplicit)));
+    consent.kind === 'blocked' ||
+    (didTimeout &&
+      (resolution.status !== 'route' ||
+        (isLegalAcceptancePending && !showExplicit)));
 
   return (
     <SafeAreaView style={styles.container}>
@@ -232,19 +279,48 @@ export default function OAuthCallbackScreen() {
           {showFailure ? TEXT.failure : TEXT.loading}
         </Text>
         {!showFailure && showExplicit ? (
-          <BusinessWebDialog visible title="אישור תנאי שימוש"
+          <BusinessWebDialog
+            visible={true}
+            title="אישור תנאי שימוש"
             description="כדי להיכנס לחשבון הקיים, יש לאשר את תנאי השימוש הנוכחיים."
             dismissDisabled={isSubmittingExplicitConsent}
-            onDismiss={dismissExplicitConsent}>
-            {explicitConsentError ? <Text accessibilityRole="alert">לא הצלחנו לשמור את האישור. נסו שוב.</Text> : null}
-            <PaintedPressable accessibilityRole="link" onPress={() => router.push('/(auth)/legal?document=terms&returnTo=existing-consent')}>
+            onDismiss={dismissExplicitConsent}
+          >
+            {explicitConsentError ? (
+              <Text accessibilityRole="alert">
+                לא הצלחנו לשמור את האישור. נסו שוב.
+              </Text>
+            ) : null}
+            <PaintedPressable
+              accessibilityRole="link"
+              onPress={() =>
+                router.push(
+                  '/(auth)/legal?document=terms&returnTo=existing-consent'
+                )
+              }
+            >
               <Text>לקריאת תנאי השימוש</Text>
             </PaintedPressable>
-            <PaintedPressable accessibilityRole="button" disabled={isSubmittingExplicitConsent || acceptanceStartedRef.current}
-              onPress={() => void handleExplicitConsent()} style={styles.retryButton}>
-              <Text style={styles.retryText}>{isSubmittingExplicitConsent ? 'שומרים אישור…' : 'אישור והמשך'}</Text>
+            <PaintedPressable
+              accessibilityRole="button"
+              disabled={
+                isSubmittingExplicitConsent || acceptanceStartedRef.current
+              }
+              onPress={() => void handleExplicitConsent()}
+              style={styles.retryButton}
+            >
+              <Text style={styles.retryText}>
+                {isSubmittingExplicitConsent ? 'שומרים אישור…' : 'אישור והמשך'}
+              </Text>
             </PaintedPressable>
-            <PaintedPressable accessibilityRole="link" onPress={() => router.push('/(auth)/legal?document=privacy&returnTo=existing-consent')}>
+            <PaintedPressable
+              accessibilityRole="link"
+              onPress={() =>
+                router.push(
+                  '/(auth)/legal?document=privacy&returnTo=existing-consent'
+                )
+              }
+            >
               <Text>לקריאת מדיניות הפרטיות</Text>
             </PaintedPressable>
           </BusinessWebDialog>
@@ -255,7 +331,11 @@ export default function OAuthCallbackScreen() {
             onPress={handleReturnToSignUp}
             style={styles.retryButton}
           >
-            <Text style={styles.retryText}>{existingEntry || consent.kind === 'blocked' ? 'חזרה לכניסה' : TEXT.returnToSignUp}</Text>
+            <Text style={styles.retryText}>
+              {existingEntry || consent.kind === 'blocked'
+                ? 'חזרה לכניסה'
+                : TEXT.returnToSignUp}
+            </Text>
           </PaintedPressable>
         ) : null}
       </View>

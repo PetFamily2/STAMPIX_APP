@@ -32,17 +32,29 @@ for (const file of [
 ]) {
   const before = execFileSync('git', ['show', `${base}:${file}`]);
   const current = readFileSync(file);
-  const approvedAdaptiveWinback = file === 'convex/scanner.ts' &&
-    createHash('sha256').update(current.toString('utf8').replace(/\r\n/g, '\n')).digest('hex') ===
+  const approvedAdaptiveWinback =
+    file === 'convex/scanner.ts' &&
+    createHash('sha256')
+      .update(current.toString('utf8').replace(/\r\n/g, '\n'))
+      .digest('hex') ===
       '3a25cfd9d337d7d9f2e4486150c4c663697437c89230d1affb9cabf7f10ea835';
-  const approvedStoreClientRemoval = file === 'config/appConfig.ts' &&
-    createHash('sha256').update(current.toString('utf8').replace(/\r\n/g, '\n')).digest('hex') ===
+  const approvedStoreClientRemoval =
+    file === 'config/appConfig.ts' &&
+    createHash('sha256')
+      .update(current.toString('utf8').replace(/\r\n/g, '\n'))
+      .digest('hex') ===
       '6cb2a4b2b8acac48044a20b05bd7f009d730fc0210fb7eb8b592d0ca2542b6dd';
-  const approvedWebOnlyAppConfig = file === 'app.json' &&
-    createHash('sha256').update(current.toString('utf8').replace(/\r\n/g, '\n')).digest('hex') ===
+  const approvedWebOnlyAppConfig =
+    file === 'app.json' &&
+    createHash('sha256')
+      .update(current.toString('utf8').replace(/\r\n/g, '\n'))
+      .digest('hex') ===
       '8d778e9259d818664f1b54de769d0aad636fe4013b555e8fc3c5f6bee96cb62b';
-  const reviewedActiveAdminGuard = file === 'convex/referrals.ts' &&
-    createHash('sha256').update(current.toString('utf8').replace(/\r\n/g, '\n')).digest('hex') ===
+  const reviewedActiveAdminGuard =
+    file === 'convex/referrals.ts' &&
+    createHash('sha256')
+      .update(current.toString('utf8').replace(/\r\n/g, '\n'))
+      .digest('hex') ===
       '839574f828e94f3a40353e96858900933368837676919dbae0103924e6e54389';
   if (
     !before.equals(current) &&
@@ -174,12 +186,28 @@ for (const [name, source] of oldTables) {
     (name === 'businesses' &&
       withoutApprovedDiscoveryIndexes(next) === source) ||
     (name === 'campaigns' &&
-      next?.replace("    adaptiveWinback: v.optional(v.object({\n      fingerprint: v.string(),\n      limit: v.number(),\n      unitCostAgorot: v.number(),\n      budgetAgorot: v.number(),\n      productName: v.optional(v.string()),\n      issued: v.number(),\n      enabled: v.boolean(),\n    })),\n", '')
-        .replace("    .index('by_businessId_automationEnabled', ['businessId', 'automationEnabled'])\n", '')
-        .replace("    .index('by_businessId_activationStatus', ['businessId', 'activationStatus'])\n", '')
-        .replace("    .index('by_businessId_deliveryAttempt', ['businessId', 'managementDelivery.nextAttemptAt'])\n", '') === source) ||
+      next
+        ?.replace(
+          '    adaptiveWinback: v.optional(v.object({\n      fingerprint: v.string(),\n      limit: v.number(),\n      unitCostAgorot: v.number(),\n      budgetAgorot: v.number(),\n      productName: v.optional(v.string()),\n      issued: v.number(),\n      enabled: v.boolean(),\n    })),\n',
+          ''
+        )
+        .replace(
+          "    .index('by_businessId_automationEnabled', ['businessId', 'automationEnabled'])\n",
+          ''
+        )
+        .replace(
+          "    .index('by_businessId_activationStatus', ['businessId', 'activationStatus'])\n",
+          ''
+        )
+        .replace(
+          "    .index('by_businessId_deliveryAttempt', ['businessId', 'managementDelivery.nextAttemptAt'])\n",
+          ''
+        ) === source) ||
     (name === 'campaignRuns' &&
-      next?.replace("    managementMeasurement: v.optional(v.object({\n      state: v.union(v.literal('pending'), v.literal('complete'), v.literal('unavailable')),\n      page: v.number(),\n      cursor: v.optional(v.string()),\n      contacted: v.number(),\n      returned: v.number(),\n      redemptions: v.number(),\n    })),\n", '') === source) ||
+      next?.replace(
+        "    managementMeasurement: v.optional(v.object({\n      state: v.union(v.literal('pending'), v.literal('complete'), v.literal('unavailable')),\n      page: v.number(),\n      cursor: v.optional(v.string()),\n      contacted: v.number(),\n      returned: v.number(),\n      redemptions: v.number(),\n    })),\n",
+        ''
+      ) === source) ||
     (name === 'staffInvites' &&
       next?.replace(
         "    linkInvite: v.optional(v.boolean()),\n    linkRequestedUserId: v.optional(v.id('users')),\n",

@@ -804,10 +804,7 @@ export default function ProgramDetailsScreen() {
 
   return (
     <SafeAreaView className={webClassName('flex-1 bg-[#E9F0FF]')} edges={[]}>
-      <View
-        style={{ flex: 1 }}
-        className="flex-1"
-      >
+      <View style={{ flex: 1 }} className="flex-1">
         <ScrollView
           ref={guideScrollRef}
           stickyHeaderIndices={[0]}

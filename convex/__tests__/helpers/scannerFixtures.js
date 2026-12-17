@@ -58,7 +58,9 @@ class FakeQuery {
     );
   }
 
-  order() { return this; }
+  order() {
+    return this;
+  }
 
   async first() {
     if (
@@ -109,7 +111,9 @@ class FakeDb {
     return this.tables[tableName];
   }
 
-  normalizeId(table, id) { return this.rows(table).some((row) => row._id === id) ? id : null; }
+  normalizeId(table, id) {
+    return this.rows(table).some((row) => row._id === id) ? id : null;
+  }
 
   async get(id) {
     for (const tableName of Object.keys(this.tables)) {

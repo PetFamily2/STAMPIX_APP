@@ -100,9 +100,10 @@ export function RecommendationActionCard({
   const palette = TONE_PALETTE[tone];
   const isPrimary = emphasis === 'primary';
   const isBusy = isOpening || isSnoozing || isDismissing;
-  const visualCtaLabel = category === 'retention' && action.type === 'open_campaigns'
-    ? 'בדיקה'
-    : getRecommendationVisualCtaLabel(action);
+  const visualCtaLabel =
+    category === 'retention' && action.type === 'open_campaigns'
+      ? 'בדיקה'
+      : getRecommendationVisualCtaLabel(action);
 
   return (
     <View

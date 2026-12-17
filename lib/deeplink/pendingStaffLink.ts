@@ -23,8 +23,13 @@ export function getPendingStaffLink(): string | null {
     const raw = sessionStorage.getItem(KEY);
     if (!raw) return null;
     const value = JSON.parse(raw);
-    if (isStaffLinkCode(value.code) && Number.isFinite(value.savedAt) &&
-        Date.now() >= value.savedAt && Date.now() - value.savedAt < TTL) return value.code;
+    if (
+      isStaffLinkCode(value.code) &&
+      Number.isFinite(value.savedAt) &&
+      Date.now() >= value.savedAt &&
+      Date.now() - value.savedAt < TTL
+    )
+      return value.code;
     clearPendingStaffLink();
   } catch {
     return null;

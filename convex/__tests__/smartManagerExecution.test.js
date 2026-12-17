@@ -1118,7 +1118,9 @@ describe('Smart Manager Pass A hash and finalization', () => {
     const inAppFixture = makeCtx();
     const optedOutFixture = makeCtx({ marketingOptIn: false });
     const inAppApproved = await withFixedNow(NOW, () => approve(inAppFixture));
-    const optedOutApproved = await withFixedNow(NOW, () => approve(optedOutFixture));
+    const optedOutApproved = await withFixedNow(NOW, () =>
+      approve(optedOutFixture)
+    );
     await withFixedNow(NOW, () => runNextWorker(inAppFixture));
     await withFixedNow(NOW, () => runNextWorker(optedOutFixture));
     await withFixedNow(NOW + 1_000, () => runNextWorker(inAppFixture));

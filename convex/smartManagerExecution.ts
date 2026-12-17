@@ -270,7 +270,10 @@ async function recomputeCanonicalLifecycleEvidence(
     excludeReversedEvents: true,
     campaigns,
   }).inactive;
-  if (inactive.state !== 'known' || inactive.value.activeWinbackConfigured === true) {
+  if (
+    inactive.state !== 'known' ||
+    inactive.value.activeWinbackConfigured === true
+  ) {
     throwRefreshRequired();
   }
   return {

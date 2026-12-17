@@ -1,13 +1,7 @@
 import { useAuthActions } from '@convex-dev/auth/react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import {
-  Platform,
-  Pressable,
-  StyleSheet,
-  TextInput,
-  View,
-} from 'react-native';
+import { Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { PreviewModeBanner } from '@/components/PreviewModeBanner';
 import { StandaloneBackTitleHeader } from '@/components/StandaloneBackTitleHeader';
@@ -128,9 +122,7 @@ export default function SignUpEmailScreen() {
     <SafeAreaView style={styles.container}>
       {isPreviewMode && <PreviewModeBanner onClose={() => safeBack()} />}
 
-      <View
-        style={styles.content}
-      >
+      <View style={styles.content}>
         <StandaloneBackTitleHeader
           title={TEXT.title}
           onBackPress={handleBack}

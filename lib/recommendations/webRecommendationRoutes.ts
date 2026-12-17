@@ -20,12 +20,19 @@ export function webHrefFromRecommendationTarget(
   target: RecommendationNavigationTarget,
   canPrepareWinback = false
 ): Href | null {
-  if (canPrepareWinback &&
-      target.pathname === '/(authenticated)/(business)/customers' &&
-      target.params.filter === 'at_risk' && target.params.businessId) {
+  if (
+    canPrepareWinback &&
+    target.pathname === '/(authenticated)/(business)/customers' &&
+    target.params.filter === 'at_risk' &&
+    target.params.businessId
+  ) {
     return {
       pathname: '/business/campaign/[campaignId]',
-      params: { campaignId: 'new', template: 'winback', businessId: target.params.businessId },
+      params: {
+        campaignId: 'new',
+        template: 'winback',
+        businessId: target.params.businessId,
+      },
     } as Href;
   }
   const pathname = WEB_PATHS[target.pathname];

@@ -45,7 +45,6 @@ import {
 } from '@/lib/accountDeletionReset';
 import { Alert } from '@/lib/alert';
 import { getConvexAuthSecureStoreKeysForCleanup } from '@/lib/auth/storageKeys';
-import { clearDeletedAccountBrowserPush } from '@/lib/web-permissions/browserPushCleanup';
 import { clearPendingJoin } from '@/lib/deeplink/pendingJoin';
 import { productPageBackground, webPage } from '@/lib/design/webProductChrome';
 import { safePush } from '@/lib/navigation';
@@ -60,6 +59,7 @@ import {
   selfEnd,
   selfStart,
 } from '@/lib/rtl';
+import { clearDeletedAccountBrowserPush } from '@/lib/web-permissions/browserPushCleanup';
 
 const REMEMBERED_EMAIL_STORAGE_KEY = 'remembered_email';
 const SCANNER_LAST_PROGRAM_STORAGE_PREFIX = 'scanner:lastProgram:';

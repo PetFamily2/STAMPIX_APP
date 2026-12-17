@@ -81,6 +81,7 @@ export const BUSINESS_WEB_TOKENS = {
 export function businessWebTypographyCss(
   role: keyof typeof BUSINESS_WEB_TOKENS.typography
 ) {
-  const { fontSize, lineHeight, fontWeight } = BUSINESS_WEB_TOKENS.typography[role];
+  const { fontSize, lineHeight, fontWeight } =
+    BUSINESS_WEB_TOKENS.typography[role];
   return `font-size:${fontSize}px;line-height:${lineHeight}px;font-weight:${fontWeight};`;
 }

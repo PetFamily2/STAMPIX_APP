@@ -3,11 +3,11 @@ import { Redirect, Slot, useLocalSearchParams, useSegments } from 'expo-router';
 import { useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { FullScreenLoading } from '@/components/FullScreenLoading';
+import { useOnboarding } from '@/contexts/OnboardingContext';
 import { useSessionContext, useUser } from '@/contexts/UserContext';
 import { api } from '@/convex/_generated/api';
 import { resolvePostAuthRoute } from '@/lib/auth/postAuthRouting';
 import { isAdditionalBusinessFlow } from '@/lib/onboarding/businessOnboardingFlow';
-import { useOnboarding } from '@/contexts/OnboardingContext';
 import {
   getMarketingAcquisition,
   MARKETING_ACTIVATION_ROUTE,

@@ -135,7 +135,7 @@ const styles = StyleSheet.create({
     fontWeight: Platform.OS === 'web' ? '600' : '700',
     textAlign: 'center',
     ...rtlCenterText,
-      ...(Platform.OS === 'web'
+    ...(Platform.OS === 'web'
       ? {
           fontFamily: 'Heebo' as const,
           textAlign: 'right' as const,

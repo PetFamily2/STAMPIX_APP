@@ -31,11 +31,14 @@ export async function hasConflictingCampaignContact(
     .take(CONTACT_HISTORY_LIMIT + 1);
   // Never assume a truncated history proves eligibility.
   if (logs.length > CONTACT_HISTORY_LIMIT) return true;
-  if (logs.some((log) =>
-    log.businessId === args.businessId &&
-    log.campaignId !== undefined &&
-    log.campaignId !== args.campaignId
-  )) {
+  if (
+    logs.some(
+      (log) =>
+        log.businessId === args.businessId &&
+        log.campaignId !== undefined &&
+        log.campaignId !== args.campaignId
+    )
+  ) {
     return true;
   }
 
@@ -53,7 +56,8 @@ export async function hasConflictingCampaignContact(
     if (
       recipient.executionState === 'dispatching' ||
       recipient.executionState === 'retryable'
-    ) return true;
+    )
+      return true;
     return (
       (recipient.executionState === 'push_accepted' ||
         recipient.executionState === 'in_app_available' ||
