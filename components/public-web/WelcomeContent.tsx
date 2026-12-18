@@ -14,7 +14,7 @@ type Props = {
   afterEntry?: ReactNode;
   onNavigate?: (
     event: MouseEvent<HTMLAnchorElement>,
-    href: '/sign-in' | '/sign-up' | '/preview-qa'
+    href: '/sign-up-email' | '/sign-up' | '/preview-qa'
   ) => void;
 };
 
@@ -29,9 +29,9 @@ export function WelcomeContent({
       <main className="public-welcome" data-public-welcome="true">
         <a
           className="back"
-          href="/sign-in"
+          href="/sign-up"
           aria-label="חזרה לכניסה"
-          onClick={(event) => onNavigate?.(event, '/sign-in')}
+          onClick={(event) => onNavigate?.(event, '/sign-up')}
         >
           חזרה
         </a>
@@ -100,8 +100,8 @@ export function WelcomeContent({
           <div className="entry">
             <span>יש לכם כבר אימייל?</span>
             <a
-              href="/sign-in"
-              onClick={(event) => onNavigate?.(event, '/sign-in')}
+              href="/sign-up-email"
+              onClick={(event) => onNavigate?.(event, '/sign-up-email')}
             >
               כניסה או הרשמה באימייל
             </a>

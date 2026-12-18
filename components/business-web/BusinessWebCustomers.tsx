@@ -121,7 +121,9 @@ function CustomerList({
       </View>
       {atRisk > 0 ? (
         <View style={styles.taskCard}>
-          <Text style={styles.customerName}>{atRisk} לקוחות להחזרה</Text>
+          <Text style={styles.customerName}>
+            {atRisk === 1 ? 'לקוח אחד להחזרה' : `${atRisk} לקוחות להחזרה`}
+          </Text>
           {canPrepareWinback ? (
             <PwaButton
               label="הכנת קמפיין החזרה"
