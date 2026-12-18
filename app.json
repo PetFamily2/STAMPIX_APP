@@ -9,13 +9,19 @@
       "output": "single",
       "favicon": "./assets/images/StampAix_LOGO_S.png"
     },
-    "plugins": ["expo-router", "expo-font", "expo-asset"],
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      "expo-asset"
+    ],
     "experiments": {
       "typedRoutes": true
     },
     "extra": {
       "router": {}
     },
-    "platforms": ["web"]
+    "platforms": [
+      "web"
+    ]
   }
 }
