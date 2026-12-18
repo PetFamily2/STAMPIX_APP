@@ -117,32 +117,44 @@ export const getRecentActivity = query({
 
     const resolvedLimit = limit ?? 5;
     const safeLimit = Math.max(1, Math.min(resolvedLimit, 10));
-    // Top N of the union equals the top N of each timestamp-ordered
-    // event type merged together, even for events inserted out of order.
+    const readType = (type: string, count: number) =>
+      ctx.db
+        .query('events')
+        .withIndex('by_businessId_type_createdAt', (q) =>
+          q.eq('businessId', businessId).eq('type', type)
+        )
+        .order('desc')
+        .take(count);
+
+    // Keep the normal two indexed reads small. Only widen a partition
+    // when recent rows have no customer reference after account deletion.
+    const candidates = async (type: string) => {
+      const recent = await readType(type, safeLimit);
+      if (
+        recent.length < safeLimit ||
+        recent.every((row) => row.customerUserId)
+      ) {
+        return recent;
+      }
+      return readType(type, 128);
+    };
     const [stamps, redemptions] = await Promise.all([
-      ctx.db
-        .query('events')
-        .withIndex('by_businessId_type_createdAt', (q) =>
-          q.eq('businessId', businessId).eq('type', 'STAMP_ADDED')
-        )
-        .order('desc')
-        .take(safeLimit),
-      ctx.db
-        .query('events')
-        .withIndex('by_businessId_type_createdAt', (q) =>
-          q.eq('businessId', businessId).eq('type', 'REWARD_REDEEMED')
-        )
-        .order('desc')
-        .take(safeLimit),
+      candidates('STAMP_ADDED'),
+      candidates('REWARD_REDEEMED'),
     ]);
+    // Bound customer lookups even if records reference missing users.
     const sorted = [...stamps, ...redemptions]
+      .filter((row) => row.customerUserId)
       .sort((a, b) => b.createdAt - a.createdAt)
-      .slice(0, safeLimit);
+      .slice(0, safeLimit * 2);
 
     const activity: RecentActivityItem[] = [];
     const programCache = new Map<string, Doc<'loyaltyPrograms'> | null>();
 
     for (const event of sorted) {
+      if (activity.length >= safeLimit) {
+        break;
+      }
       if (!event.customerUserId) {
         continue;
       }
