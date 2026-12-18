@@ -265,10 +265,7 @@ export default function BusinessModeCtaCard({
       await setAppMode('business');
       router.navigate(resolveBusinessModeHomeHref(Platform.OS));
     } catch (error) {
-      Alert.alert(
-        TEXT.errorTitle,
-        modeFailureMessage(error)
-      );
+      Alert.alert(TEXT.errorTitle, modeFailureMessage(error));
     } finally {
       modeSwitchRef.current = false;
       setModeSwitchBusy(false);
@@ -300,10 +297,7 @@ export default function BusinessModeCtaCard({
       await setAppMode('customer');
       router.replace('/(authenticated)/(customer)/wallet');
     } catch (error) {
-      Alert.alert(
-        TEXT.errorTitle,
-        modeFailureMessage(error)
-      );
+      Alert.alert(TEXT.errorTitle, modeFailureMessage(error));
     } finally {
       modeSwitchRef.current = false;
       setModeSwitchBusy(false);

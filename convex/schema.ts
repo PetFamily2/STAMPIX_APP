@@ -1815,15 +1815,17 @@ export default defineSchema({
     smartManagerCampaignRunId: v.optional(v.id('campaignRuns')),
     isActive: v.boolean(),
     archivedAt: v.optional(v.number()),
-    adaptiveWinback: v.optional(v.object({
-      fingerprint: v.string(),
-      limit: v.number(),
-      unitCostAgorot: v.number(),
-      budgetAgorot: v.number(),
-      productName: v.optional(v.string()),
-      issued: v.number(),
-      enabled: v.boolean(),
-    })),
+    adaptiveWinback: v.optional(
+      v.object({
+        fingerprint: v.string(),
+        limit: v.number(),
+        unitCostAgorot: v.number(),
+        budgetAgorot: v.number(),
+        productName: v.optional(v.string()),
+        issued: v.number(),
+        enabled: v.boolean(),
+      })
+    ),
     archivedByUserId: v.optional(v.id('users')),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -1833,9 +1835,15 @@ export default defineSchema({
     .index('by_smartManagerPreparedActionId', ['smartManagerPreparedActionId'])
     .index('by_activationStatus', ['activationStatus'])
     .index('by_automationEnabled', ['automationEnabled'])
-    .index('by_businessId_automationEnabled', ['businessId', 'automationEnabled'])
+    .index('by_businessId_automationEnabled', [
+      'businessId',
+      'automationEnabled',
+    ])
     .index('by_businessId_activationStatus', ['businessId', 'activationStatus'])
-    .index('by_businessId_deliveryAttempt', ['businessId', 'managementDelivery.nextAttemptAt'])
+    .index('by_businessId_deliveryAttempt', [
+      'businessId',
+      'managementDelivery.nextAttemptAt',
+    ])
     .index('by_managementDelivery_nextAttemptAt', [
       'managementDelivery.nextAttemptAt',
     ]),
@@ -1884,14 +1892,20 @@ export default defineSchema({
     lastDeliveryAt: v.optional(v.number()),
     summaryReadyAt: v.optional(v.number()),
     summaryWindowEndsAt: v.optional(v.number()),
-    managementMeasurement: v.optional(v.object({
-      state: v.union(v.literal('pending'), v.literal('complete'), v.literal('unavailable')),
-      page: v.number(),
-      cursor: v.optional(v.string()),
-      contacted: v.number(),
-      returned: v.number(),
-      redemptions: v.number(),
-    })),
+    managementMeasurement: v.optional(
+      v.object({
+        state: v.union(
+          v.literal('pending'),
+          v.literal('complete'),
+          v.literal('unavailable')
+        ),
+        page: v.number(),
+        cursor: v.optional(v.string()),
+        contacted: v.number(),
+        returned: v.number(),
+        redemptions: v.number(),
+      })
+    ),
     returnedCustomers14d: v.optional(v.number()),
     rewardRedemptions14d: v.optional(v.number()),
     summaryStatus: v.union(

@@ -39,6 +39,7 @@ import { getRecommendationVisualCtaLabel } from '@/lib/recommendations/presentat
 import {
   claimRecommendationAction,
   EMPTY_RECOMMENDATION_LABEL,
+  formatWinbackTiming,
   isSubscriptionBlockerRecommendation,
   isUrgentRuleRecommendation,
   selectWebDashboardRecommendation,
@@ -535,7 +536,7 @@ function RecommendationCopy({
     canPrepareWinback;
   const body =
     winback && rule?.count != null
-      ? `${rule.count} לקוחות לא ביקרו לאחרונה. כדאי להזמין אותם לחזור.`
+      ? formatWinbackTiming(rule.count)
       : choice.kind === 'rule'
         ? rule?.reason
         : stored?.body;
