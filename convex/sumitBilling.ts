@@ -328,6 +328,40 @@ export async function applyVerifiedSUMITPaymentRecord(
   );
   const existing = await findProviderEvent(ctx, externalEventId);
   if (existing) {
+    // Only complete missing receipt fields. Never replay the subscription event.
+    if (
+      args.validPayment &&
+      args.documentId &&
+      existing.eventType === 'payment_succeeded' &&
+      existing.status === 'processed' &&
+      existing.checkoutId === args.checkoutId &&
+      existing.sumitPaymentId === args.paymentId &&
+      existing.sumitCustomerId === args.customerId &&
+      existing.amount === args.amount &&
+      existing.currency === args.currency &&
+      (!existing.sumitDocumentId || existing.sumitDocumentId === args.documentId) &&
+      (!existing.documentNumber || !args.documentNumber ||
+        existing.documentNumber === args.documentNumber)
+    ) {
+      const original = await getCheckoutIntent(ctx, args.checkoutId);
+      if (
+        original?.businessId === existing.businessId &&
+        original?.sumitPaymentId === args.paymentId &&
+        (!original.sumitDocumentId || original.sumitDocumentId === args.documentId)
+      ) {
+        const patch: Record<string, string> = {};
+        if (!existing.sumitDocumentId) patch.sumitDocumentId = args.documentId;
+        if (!existing.documentNumber && args.documentNumber)
+          patch.documentNumber = args.documentNumber;
+        if (!existing.documentType && args.documentType)
+          patch.documentType = args.documentType;
+        const url = httpsOrUndefined(args.documentUrl);
+        if (!existing.documentUrl && url) patch.documentUrl = url;
+        if (Object.keys(patch).length) await ctx.db.patch(existing._id, patch);
+        if (!original.sumitDocumentId)
+          await ctx.db.patch(original._id, { sumitDocumentId: args.documentId });
+      }
+    }
     return { ok: true, duplicate: true, eventId: externalEventId };
   }
   const intent = await getCheckoutIntent(ctx, args.checkoutId);

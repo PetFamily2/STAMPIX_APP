@@ -235,7 +235,11 @@ export async function completeSumitCheckoutPaymentEvidence(args: {
         listed.documentId === payment.documentId)
   );
   return matches.length === 1
-    ? { ...payment, recurringIds: matches[0].recurringIds }
+    ? {
+        ...payment,
+        recurringIds: matches[0].recurringIds,
+        documentId: payment.documentId ?? matches[0].documentId,
+      }
     : payment;
 }
 

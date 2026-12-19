@@ -955,7 +955,7 @@ describe('SUMIT server-to-server verification', () => {
 
   test('hosted checkout uses the recurring ID from the exact provider payment and its billing dates', async () => {
     const config = resolveSumitConfig(sumitEnv());
-    const details = payment({ recurringIds: [] });
+    const details = payment({ recurringIds: [], documentId: null });
     const listed = paymentResponse().Data.Payment;
     const lookup = (entries) =>
       completeSumitCheckoutPaymentEvidence({
@@ -973,7 +973,9 @@ describe('SUMIT server-to-server verification', () => {
       (await lookup([{ ...listed, CustomerID: 51002 }])).recurringIds
     ).toEqual([]);
     expect((await lookup([listed, listed])).recurringIds).toEqual([]);
+    expect((await lookup([listed, listed])).documentId).toBeNull();
     const corroborated = await lookup([listed]);
+    expect(corroborated.documentId).toBe(DOCUMENT_ID);
     expect(corroborated.recurringIds).toEqual([RECURRING_ID]);
     const response = recurringResponse({ durationMonths: 0 });
     const raw = response.Data.RecurringItems[0];
@@ -1199,6 +1201,24 @@ describe('SUMIT canonical application and lifecycle', () => {
       verifiedPaymentArgs()
     );
     expect(result).toEqual({ ok: false, code: 'SUMIT_OWNER_MISMATCH' });
+  });
+
+  test('late receipt enriches only the matching payment without replay', async () => {
+    const ctx = createMockCtx({ businesses: [business()] });
+    await seedCheckout(ctx);
+    const apply = (overrides) =>
+      applyVerifiedSUMITPaymentRecord(ctx, verifiedPaymentArgs(overrides));
+    await apply({ documentId: null, documentNumber: null, documentType: null, documentUrl: null });
+    const account = JSON.stringify(ctx.rows('businessBillingAccounts'));
+    const event = () => ctx.rows('sumitProviderEvents')[0];
+    await apply({ checkoutId: 'other' });
+    await apply({ customerId: 'other' });
+    expect(event().documentNumber).toBeUndefined();
+    expect(await apply({})).toMatchObject({ ok: true, duplicate: true });
+    await apply({ documentId: 'other', documentNumber: '99999' });
+    expect(event()).toMatchObject({ documentNumber: '10001', sumitDocumentId: DOCUMENT_ID });
+    expect(ctx.rows('sumitProviderEvents')).toHaveLength(1);
+    expect(JSON.stringify(ctx.rows('businessBillingAccounts'))).toBe(account);
   });
 
   test('verified success creates a canonical active event exactly once', async () => {
