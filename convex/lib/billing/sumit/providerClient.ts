@@ -181,6 +181,39 @@ export async function fetchSumitPayment(args: {
   return payment;
 }
 
+export async function completeSumitReceiptFromDetail(args: {
+  config: SumitConfig;
+  payment: NormalizedSumitPayment;
+  transport?: SumitTransport;
+}): Promise<{ payment: NormalizedSumitPayment; result: string }> {
+  const { payment } = args;
+  if (!payment.validPayment || payment.documentId) {
+    return { payment, result: 'not_needed' };
+  }
+  try {
+    const detail = await fetchSumitPayment({
+      config: args.config,
+      paymentId: payment.paymentId,
+      transport: args.transport,
+    });
+    if (
+      !detail.validPayment ||
+      detail.customerId !== payment.customerId ||
+      detail.externalIdentifier !== payment.externalIdentifier ||
+      detail.occurredAt !== payment.occurredAt ||
+      detail.amount !== payment.amount ||
+      detail.currency !== payment.currency
+    ) return { payment, result: 'detail_mismatch' };
+    if (!detail.documentId) return { payment, result: 'detail_missing_document' };
+    return {
+      payment: { ...payment, documentId: detail.documentId },
+      result: 'detail_matched',
+    };
+  } catch {
+    return { payment, result: 'detail_unavailable' };
+  }
+}
+
 export async function fetchSumitRecurringItems(args: {
   config: SumitConfig;
   customerId: string;

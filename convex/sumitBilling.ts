@@ -54,6 +54,7 @@ import {
   buildSumitCancelRecurringBody,
   compareSumitRecurringSnapshot,
   completeSumitCheckoutPaymentEvidence,
+  completeSumitReceiptFromDetail,
   fetchSumitDocumentMetadata,
   fetchSumitPayment,
   fetchSumitPayments,
@@ -1489,12 +1490,17 @@ export async function reconcileSUMITBillingServer(
       ? await fetchSumitRecurringItems({ config, customerId })
       : [];
     const applied = [];
+    // Bound extra provider reads to one per reconciliation.
+    const latestValid = candidates.filter((p) => p.validPayment).at(-1);
+    const receipt = latestValid
+      ? await completeSumitReceiptFromDetail({ config, payment: latestValid })
+      : null;
     for (const payment of candidates) {
       applied.push(
         await verifyAndApplyPayment(ctx, {
           config,
           context: checkout,
-          payment,
+          payment: receipt && payment === latestValid ? receipt.payment : payment,
           recurringItems,
         })
       );
@@ -1511,6 +1517,7 @@ export async function reconcileSUMITBillingServer(
     return {
       ok: true as const,
       applied,
+      receiptLookup: receipt?.result ?? null,
       discrepancies: comparison.discrepancies,
       observations: comparison.observations,
       latestPayment: latest

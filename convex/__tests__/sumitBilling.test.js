@@ -19,6 +19,7 @@ import {
 import {
   compareSumitRecurringSnapshot,
   completeSumitCheckoutPaymentEvidence,
+  completeSumitReceiptFromDetail,
   fetchSumitPayment,
   fetchSumitPayments,
   fetchSumitRecurringItems,
@@ -742,6 +743,28 @@ describe('SUMIT server authority and hosted checkout', () => {
 });
 
 describe('SUMIT server-to-server verification', () => {
+  test('only identical payment details can recover a missing receipt', async () => {
+    const config = resolveSumitConfig(sumitEnv());
+    const listed = payment({ documentId: null });
+    const lookup = (overrides) => completeSumitReceiptFromDetail({
+      config,
+      payment: listed,
+      transport: async () => ({
+        status: 200,
+        text: JSON.stringify(paymentResponse(overrides)),
+      }),
+    });
+    expect((await lookup({})).payment.documentId).toBe(DOCUMENT_ID);
+    for (const overrides of [
+      { customerId: '51002' }, { amount: 1234 }, { validPayment: false },
+      { externalIdentifier: 'different' }, { paymentId: '123456' },
+      { occurredAt: OCCURRED_AT + 5000 },
+    ]) {
+      expect((await lookup(overrides)).payment.documentId).toBeNull();
+    }
+    expect(listed.documentId).toBeNull();
+  });
+
   test('official payment and recurring response shapes verify together', async () => {
     const config = resolveSumitConfig(sumitEnv());
     const transport = async (url) => ({
