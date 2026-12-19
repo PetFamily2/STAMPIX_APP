@@ -50,7 +50,7 @@ mock.module('@react-navigation/native', () => ({
 mock.module('expo-router', () => ({
   router: { back() {}, canGoBack: () => false, replace() {}, push() {} },
   useRouter: () => ({ push() {}, replace() {}, back() {} }),
-  useLocalSearchParams: () => ({}),
+  useLocalSearchParams: () => ({ tab: 'settings' }),
   Redirect: component,
 }));
 const api = {
@@ -151,7 +151,7 @@ for (const [path, names] of [
 ])
   mock.module(path, () => Object.fromEntries(names.map((n) => [n, component])));
 const { default: Referral } = await import(
-  '../components/business-web/BusinessReferralSettings.web'
+  '../components/business-web/BusinessReferralSettings'
 );
 let tree;
 try {

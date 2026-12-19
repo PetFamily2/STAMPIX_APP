@@ -25,6 +25,7 @@ export default function CustomerWebTabsLayout() {
 
   return (
     <Tabs
+      backBehavior="history"
       screenOptions={{
         headerShown: false,
         tabBarStyle: {

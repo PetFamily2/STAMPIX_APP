@@ -247,9 +247,7 @@ export default function BusinessSettingsAddressScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={[]}>
-      <View
-        style={styles.keyboard}
-      >
+      <View style={styles.keyboard}>
         <ScrollView
           ref={scrollViewRef}
           stickyHeaderIndices={[0]}

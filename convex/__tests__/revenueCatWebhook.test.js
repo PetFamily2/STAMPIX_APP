@@ -17,7 +17,7 @@ const REWARD_ID = 'reward_test';
 
 function context({ rewardStatus = 'earned', alreadyApplied = false } = {}) {
   const rows = {
-    user: { _id: 'user' },
+    user: { _id: 'user', isActive: true },
     [BUSINESS_ID]: { _id: BUSINESS_ID, isActive: true },
     [REWARD_ID]: { beneficiaryBusinessId: BUSINESS_ID, status: rewardStatus },
   };
@@ -29,7 +29,7 @@ function context({ rewardStatus = 'earned', alreadyApplied = false } = {}) {
         withIndex: () => ({
           first: async () => {
             if (table === 'businessStaff')
-              return { staffRole: 'owner', status: 'active' };
+              return { staffRole: 'owner', status: 'active', isActive: true };
             if (table === 'businessReferralRewardRedemptions')
               return alreadyApplied ? { status: 'confirmed' } : null;
             throw new Error('UNEXPECTED_READ');

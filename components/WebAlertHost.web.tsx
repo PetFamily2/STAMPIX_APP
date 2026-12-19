@@ -1,6 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useUser } from '@/contexts/UserContext';
-import { BUSINESS_WEB_TOKENS as TOKENS } from '@/lib/design/businessWebTokens';
 import { useActiveBusiness } from '@/hooks/useActiveBusiness';
 import {
   alertSnapshot,
@@ -8,6 +7,7 @@ import {
   closeAlert,
   subscribeAlerts,
 } from '@/lib/alert.web';
+import { BUSINESS_WEB_TOKENS as TOKENS } from '@/lib/design/businessWebTokens';
 export default function WebAlertHost() {
   const alert = useSyncExternalStore(
     subscribeAlerts,

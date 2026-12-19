@@ -1,5 +1,9 @@
 import type { BillingPeriod } from '../productionContract';
-import { expectedSumitRecurringMonths, sumitAmountsMatch } from './checkout';
+import {
+  addSumitBillingPeriod,
+  expectedSumitRecurringMonths,
+  sumitAmountsMatch,
+} from './checkout';
 
 type JsonRecord = Record<string, unknown>;
 
@@ -333,18 +337,9 @@ export function matchesSumitRecurringSchedule(
   if (!item.datePreviousBillingAt || !item.dateNextBillingAt) {
     return false;
   }
-  const expected = new Date(item.datePreviousBillingAt);
-  const day = expected.getUTCDate();
-  expected.setUTCDate(1);
-  expected.setUTCMonth(expected.getUTCMonth() + months);
-  const lastDay = new Date(
-    Date.UTC(expected.getUTCFullYear(), expected.getUTCMonth() + 1, 0)
-  ).getUTCDate();
-  expected.setUTCDate(Math.min(day, lastDay));
+  const expected = addSumitBillingPeriod(item.datePreviousBillingAt, period);
   // A local monthly billing time can move by one hour across DST.
-  return (
-    Math.abs(expected.getTime() - item.dateNextBillingAt) <= 60 * 60 * 1000
-  );
+  return Math.abs(expected - item.dateNextBillingAt) <= 60 * 60 * 1000;
 }
 
 export function verifySumitPaymentEvidence(args: {

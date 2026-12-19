@@ -63,3 +63,10 @@ export function claimRecommendationAction(inFlight: Set<string>, key: string) {
   inFlight.add(key);
   return true;
 }
+
+// Individual stamp cadence differs from campaign eligibility.
+export function formatWinbackTiming(count: number): string {
+  return count === 1
+    ? 'לקוח אחד מתעכב ביחס לקצב הביקורים הרגיל שלו. אפשר לבדוק למי מתאים לשלוח הטבה.'
+    : `${count} לקוחות מתעכבים ביחס לקצב הביקורים הרגיל שלהם. אפשר לבדוק למי מתאים לשלוח הטבה.`;
+}

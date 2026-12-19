@@ -1,12 +1,7 @@
 import { useMutation } from 'convex/react';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Platform,
-  ScrollView,
-  StyleSheet,
-  View,
-} from 'react-native';
+import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import BusinessAddressSelector from '@/components/business/BusinessAddressSelector';
 import { ContinueButton } from '@/components/ContinueButton';
@@ -243,7 +238,6 @@ export default function CreateBusinessScreen() {
       (Boolean(businessOnboardingDraft.discoverySource) &&
         Boolean(businessOnboardingDraft.reason) &&
         businessOnboardingDraft.usageAreas.length > 0 &&
-        Boolean(businessOnboardingDraft.ageRange) &&
         Boolean(businessOnboardingDraft.businessExample) &&
         Boolean(businessOnboardingDraft.cadenceBand) &&
         businessOnboardingDraft.birthdayCampaignRelevant !== null &&
@@ -319,7 +313,6 @@ export default function CreateBusinessScreen() {
         discoverySource: businessOnboardingDraft.discoverySource ?? undefined,
         reason: businessOnboardingDraft.reason ?? undefined,
         usageAreas: businessOnboardingDraft.usageAreas,
-        ownerAgeRange: businessOnboardingDraft.ageRange ?? undefined,
         businessExample: businessOnboardingDraft.businessExample ?? undefined,
         cadenceBand: businessOnboardingDraft.cadenceBand ?? undefined,
         birthdayCampaignRelevant:
@@ -387,9 +380,7 @@ export default function CreateBusinessScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <View
-        style={styles.content}
-      >
+      <View style={styles.content}>
         <ScrollView
           ref={scrollViewRef}
           stickyHeaderIndices={[0]}

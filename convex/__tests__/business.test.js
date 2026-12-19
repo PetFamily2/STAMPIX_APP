@@ -880,7 +880,6 @@ describe('business profile settings and discovery filters', () => {
       'discoverySource',
       'reason',
       'usageAreas',
-      'ownerAgeRange',
       'businessExample',
       'birthdayCampaignRelevant',
       'joinAnniversaryCampaignRelevant',
@@ -888,7 +887,7 @@ describe('business profile settings and discovery filters', () => {
     ]);
   });
 
-  test('getBusinessSettings returns complete when all strict fields exist', async () => {
+  test('getBusinessSettings returns complete without collecting the owner age range', async () => {
     const { ctx } = createMockCtx({
       businesses: [
         buildBusiness({
@@ -903,7 +902,6 @@ describe('business profile settings and discovery filters', () => {
             discoverySource: 'search',
             reason: 'insights',
             usageAreas: ['citywide'],
-            ownerAgeRange: '25-34',
             businessExample: 'hair_salon',
             birthdayCampaignRelevant: true,
             joinAnniversaryCampaignRelevant: true,

@@ -51,11 +51,13 @@ export function addSumitBillingPeriod(
   period: BillingPeriod
 ): number {
   const date = new Date(startAt);
-  if (period === 'yearly') {
-    date.setUTCFullYear(date.getUTCFullYear() + 1);
-  } else {
-    date.setUTCMonth(date.getUTCMonth() + 1);
-  }
+  const day = date.getUTCDate();
+  date.setUTCDate(1);
+  date.setUTCMonth(date.getUTCMonth() + expectedSumitRecurringMonths(period));
+  const lastDay = new Date(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)
+  ).getUTCDate();
+  date.setUTCDate(Math.min(day, lastDay));
   return date.getTime();
 }
 

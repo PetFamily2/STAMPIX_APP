@@ -34,7 +34,7 @@ export function LegalDocumentScreen({
       ? '/(authenticated)/(business)/settings-business-account'
       : params.returnTo === 'existing-consent'
         ? '/(auth)/oauth-callback?entry=existing'
-      : fallbackHref;
+        : fallbackHref;
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: 96 }}>
       <main dir="rtl" className="sx-web-legal">

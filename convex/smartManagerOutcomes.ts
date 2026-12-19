@@ -4,9 +4,9 @@ import type { Doc } from './_generated/dataModel';
 import { internalMutation, query } from './_generated/server';
 import { requireActorIsActiveStaffForBusiness } from './guards';
 import {
+  assessSmartManagerReturnEvidence,
   isQualifyingSmartManagerReturnEvent,
   markSmartManagerOutcomeDirty,
-  assessSmartManagerReturnEvidence,
   normalizeSmartManagerOutcomeCounters,
   SMART_MANAGER_BINDING_VALIDATION_LIMIT,
   SMART_MANAGER_OUTCOME_CLEANUP_BATCH_SIZE,

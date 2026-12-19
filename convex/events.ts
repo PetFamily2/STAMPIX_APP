@@ -117,38 +117,60 @@ export const getRecentActivity = query({
 
     const resolvedLimit = limit ?? 5;
     const safeLimit = Math.max(1, Math.min(resolvedLimit, 10));
-    // Top N of the union equals the top N of each timestamp-ordered
-    // event type merged together, even for events inserted out of order.
+    const readType = (type: string, count: number) =>
+      ctx.db
+        .query('events')
+        .withIndex('by_businessId_type_createdAt', (q) =>
+          q.eq('businessId', businessId).eq('type', type)
+        )
+        .order('desc')
+        .take(count);
+
+    const customers = new Map<string, Doc<'users'> | null>();
+    const candidates = async (type: string) => {
+      let reads = 0;
+      const visible: Doc<'events'>[] = [];
+      let rows = await readType(type, safeLimit);
+      const seen = new Set<string>();
+      for (let pass = 0; pass < 2; pass++) {
+        for (const row of rows) {
+          const id = row.customerUserId;
+          if (!id || seen.has(row._id)) continue;
+          seen.add(row._id);
+          if (!customers.has(id)) {
+            if (reads >= 10) break;
+            reads++;
+            customers.set(id, await ctx.db.get(id));
+          }
+          if (customers.get(id)) visible.push(row);
+          if (visible.length === safeLimit) return visible;
+        }
+        if (pass || rows.length < safeLimit) break;
+        rows = await readType(type, 128);
+      }
+      return visible;
+    };
     const [stamps, redemptions] = await Promise.all([
-      ctx.db
-        .query('events')
-        .withIndex('by_businessId_type_createdAt', (q) =>
-          q.eq('businessId', businessId).eq('type', 'STAMP_ADDED')
-        )
-        .order('desc')
-        .take(safeLimit),
-      ctx.db
-        .query('events')
-        .withIndex('by_businessId_type_createdAt', (q) =>
-          q.eq('businessId', businessId).eq('type', 'REWARD_REDEEMED')
-        )
-        .order('desc')
-        .take(safeLimit),
+      candidates('STAMP_ADDED'),
+      candidates('REWARD_REDEEMED'),
     ]);
+    // Bound customer lookups even if records reference missing users.
     const sorted = [...stamps, ...redemptions]
+      .filter((row) => row.customerUserId)
       .sort((a, b) => b.createdAt - a.createdAt)
-      .slice(0, safeLimit);
+      .slice(0, safeLimit * 2);
 
     const activity: RecentActivityItem[] = [];
     const programCache = new Map<string, Doc<'loyaltyPrograms'> | null>();
 
     for (const event of sorted) {
+      if (activity.length >= safeLimit) {
+        break;
+      }
       if (!event.customerUserId) {
         continue;
       }
-      const customer = (await ctx.db.get(
-        event.customerUserId
-      )) as Doc<'users'> | null;
+      const customer = customers.get(event.customerUserId);
       if (!customer) {
         continue;
       }

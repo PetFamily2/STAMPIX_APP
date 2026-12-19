@@ -1240,11 +1240,12 @@ describe('bounded recipients and ephemeral push state', () => {
       failureDetail: 'browser_deletion_warning_unavailable',
     });
     expect(ctx.db.rows('pushTokens')[0].isActive).toBe(true);
-    const finalize = await finalizePermanentDeletionPushAttemptInternal._handler(ctx, {
-      recipientId: 'recipient_push',
-      status: 'sent',
-      deviceNotRegisteredTokenIds: [],
-    });
+    const finalize =
+      await finalizePermanentDeletionPushAttemptInternal._handler(ctx, {
+        recipientId: 'recipient_push',
+        status: 'sent',
+        deviceNotRegisteredTokenIds: [],
+      });
     expect(finalize.status).toBe('stale');
     expect(ctx.db.rows('messageLog')).toHaveLength(0);
     expect(ctx.db.rows('pushDeliveryLog')).toHaveLength(0);
@@ -1320,7 +1321,9 @@ describe('bounded recipients and ephemeral push state', () => {
       globalThis.fetch = originalFetch;
     }
     expect(fetchCalls).toBe(0);
-    expect(ctx.db.rows('businessDeletionRecipients')[0].pushStatus).toBe('skipped');
+    expect(ctx.db.rows('businessDeletionRecipients')[0].pushStatus).toBe(
+      'skipped'
+    );
     expect(ctx.db.rows('messageLog')).toHaveLength(0);
     expect(ctx.db.rows('pushDeliveryLog')).toHaveLength(0);
     await processBusinessDeletionBatchInternal._handler(ctx, {

@@ -340,9 +340,9 @@ export default function PwaRuntime() {
         </p>
       ) : null}
       {reloadPending ? (
-        <p role="status" dir="rtl" style={offlineStyle}>
+        <output dir="rtl" style={offlineStyle}>
           הגרסה החדשה מותקנת. המסך יתרענן כשניתן לעשות זאת בבטחה.
-        </p>
+        </output>
       ) : null}
       {showUpdate ? (
         <aside aria-live="polite" dir="rtl" style={bannerStyle}>

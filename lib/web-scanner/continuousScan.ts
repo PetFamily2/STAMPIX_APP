@@ -25,9 +25,7 @@ export type ContinuousDecision = {
 };
 
 function awayFor(held: HeldQr, now: number, gap: number) {
-  return (
-    typeof held.absentSince === 'number' && now - held.absentSince >= gap
-  );
+  return typeof held.absentSince === 'number' && now - held.absentSince >= gap;
 }
 
 /** The success timer does not apply to a different verified customer. */

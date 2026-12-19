@@ -240,12 +240,20 @@ describe('strict v1 staff management rules', () => {
   });
 });
 
-
 test('shareable team links never grant access before approval', () => {
   const source = readFileSync('convex/business.ts', 'utf8');
-  const request = source.slice(source.indexOf('export const requestStaffLinkInvite'), source.indexOf('export const approveStaffLinkInvite'));
-  const approval = source.slice(source.indexOf('export const approveStaffLinkInvite'), source.indexOf('export const acceptStaffInvite'));
-  const accept = source.slice(source.indexOf('export const acceptStaffInvite'), source.indexOf('async function completeStaffInvite'));
+  const request = source.slice(
+    source.indexOf('export const requestStaffLinkInvite'),
+    source.indexOf('export const approveStaffLinkInvite')
+  );
+  const approval = source.slice(
+    source.indexOf('export const approveStaffLinkInvite'),
+    source.indexOf('export const acceptStaffInvite')
+  );
+  const accept = source.slice(
+    source.indexOf('export const acceptStaffInvite'),
+    source.indexOf('async function completeStaffInvite')
+  );
   expect(request).toContain('await requireCurrentUser(ctx)');
   expect(request).toContain('linkRequestedUserId: user._id');
   expect(request).not.toContain("insert('businessStaff'");

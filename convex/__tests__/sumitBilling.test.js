@@ -482,7 +482,7 @@ describe('SUMIT server authority and hosted checkout', () => {
     const config = sumitEnv(overrides);
     const ctx = createMockCtx({
       businesses: [business()],
-      users: [{ _id: OWNER_ID }],
+      users: [{ _id: OWNER_ID, isActive: true }],
       businessStaff: [
         {
           _id: 'staff_sumit_owner',
@@ -490,6 +490,7 @@ describe('SUMIT server authority and hosted checkout', () => {
           userId: OWNER_ID,
           staffRole: 'owner',
           status: 'active',
+          isActive: true,
         },
       ],
     });

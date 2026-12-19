@@ -14,6 +14,7 @@ import { mapCustomerStateToLegacyLifecycleStatus } from './lib/customerIntellige
 import { revokeRedemptionCelebrationReceipt } from './lib/redemptionReceipts';
 import { markSmartManagerDirty } from './lib/smartManagerDirty';
 import { markSmartManagerOutcomeReversalDirty } from './lib/smartManagerOutcomes';
+import { webCustomerPage } from './lib/webCustomerPage';
 
 type ProgramLifecycle = 'draft' | 'active' | 'archived';
 
@@ -233,6 +234,75 @@ export const listBusinessCustomersBase = query({
       businessId
     );
     return snapshot.customers;
+  },
+});
+
+// Keep the Web list contract separate from the legacy staff/detail views.
+// Filtering and counts use the same snapshot, and contacts never enter a row.
+export const listBusinessCustomerPage = query({
+  args: {
+    businessId: v.id('businesses'),
+    pageIndex: v.number(),
+    search: v.string(),
+    routeFilter: v.union(
+      v.null(),
+      v.literal('at_risk'),
+      v.literal('near_reward'),
+      v.literal('new_customers')
+    ),
+    stateFilter: v.optional(
+      v.union(
+        v.null(),
+        v.literal('ACTIVE'),
+        v.literal('NEW'),
+        v.literal('NEEDS_NURTURE'),
+        v.literal('NEEDS_WINBACK'),
+        v.literal('CLOSE_TO_REWARD')
+      )
+    ),
+  },
+  returns: v.object({
+    total: v.number(),
+    filtered: v.number(),
+    counts: v.record(v.string(), v.number()),
+    index: v.number(),
+    start: v.number(),
+    end: v.number(),
+    hasNext: v.boolean(),
+    rows: v.array(
+      v.object({
+        customerId: v.id('users'),
+        name: v.string(),
+        customerState: v.string(),
+        lastVisitDaysAgo: v.number(),
+        visitCount: v.number(),
+        primaryProgramName: v.string(),
+        rewardThreshold: v.number(),
+        loyaltyProgress: v.number(),
+      })
+    ),
+  }),
+  handler: async (ctx, args) => {
+    await requireActorHasBusinessCapability(
+      ctx,
+      args.businessId,
+      'access_customers'
+    );
+    if (
+      !Number.isSafeInteger(args.pageIndex) ||
+      args.pageIndex < 0 ||
+      args.search.length > 128
+    ) {
+      throw new Error('INVALID_CUSTOMER_PAGE');
+    }
+    const snapshot = await buildCustomerLifecycleSnapshotForBusiness(
+      ctx,
+      args.businessId,
+      {
+        hideContactFallback: true,
+      }
+    );
+    return webCustomerPage(snapshot.customers, args);
   },
 });
 

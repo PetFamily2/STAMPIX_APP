@@ -54,6 +54,8 @@ export function inspectSumitProductionReadiness(
         url.hostname !== PRODUCTION_HOSTED_PAYMENT_HOST ||
         url.port ||
         url.search ||
+        url.pathname.includes('%') ||
+        url.pathname.includes('//') ||
         !url.pathname.replaceAll('/', '')
       ) {
         blockers.push(`SUMIT_PRODUCTION_PAGE_INVALID:${logicalProductId}`);

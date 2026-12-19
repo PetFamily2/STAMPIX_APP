@@ -789,7 +789,6 @@ describe('Smart Manager marker gating and continuation policy', () => {
   });
 });
 
-
 describe('closed-window evidence for campaign review', () => {
   const counters = (patch) => ({
     awaitingReturnCount: 0,
@@ -801,28 +800,42 @@ describe('closed-window evidence for campaign review', () => {
   });
 
   test('waits for open windows instead of labeling an ongoing campaign ineffective', () => {
-    expect(assessSmartManagerReturnEvidence(counters({
-      awaitingReturnCount: 1,
-      returnedAfterCampaignCount: 2,
-      windowExpiredCount: 30,
-    }))).toMatchObject({ state: 'awaiting_windows', observedReturnRate: null });
+    expect(
+      assessSmartManagerReturnEvidence(
+        counters({
+          awaitingReturnCount: 1,
+          returnedAfterCampaignCount: 2,
+          windowExpiredCount: 30,
+        })
+      )
+    ).toMatchObject({ state: 'awaiting_windows', observedReturnRate: null });
   });
 
   test('small and empty cohorts are insufficient evidence', () => {
-    expect(assessSmartManagerReturnEvidence(counters({})).observedReturnRate).toBeNull();
-    expect(assessSmartManagerReturnEvidence(counters({
-      returnedAfterCampaignCount: 1,
-      windowExpiredCount: 9,
-    })).state).toBe('insufficient_evidence');
+    expect(
+      assessSmartManagerReturnEvidence(counters({})).observedReturnRate
+    ).toBeNull();
+    expect(
+      assessSmartManagerReturnEvidence(
+        counters({
+          returnedAfterCampaignCount: 1,
+          windowExpiredCount: 9,
+        })
+      ).state
+    ).toBe('insufficient_evidence');
   });
 
   test('uses comparable closed windows, excludes superseded and ineligible recipients', () => {
-    expect(assessSmartManagerReturnEvidence(counters({
-      returnedAfterCampaignCount: 5,
-      windowExpiredCount: 20,
-      supersededCount: 100,
-      notEligibleCount: 200,
-    }))).toEqual({
+    expect(
+      assessSmartManagerReturnEvidence(
+        counters({
+          returnedAfterCampaignCount: 5,
+          windowExpiredCount: 20,
+          supersededCount: 100,
+          notEligibleCount: 200,
+        })
+      )
+    ).toEqual({
       state: 'ready_for_review',
       closedOutcomeCount: 25,
       observedReturnRate: 0.2,

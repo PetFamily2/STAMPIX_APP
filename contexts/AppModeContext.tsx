@@ -1,1 +1,5 @@
-export { AppModeProvider, type AppMode, useAppMode } from './AppModeContext.web';
+export {
+  type AppMode,
+  AppModeProvider,
+  useAppMode,
+} from './AppModeContext.web';

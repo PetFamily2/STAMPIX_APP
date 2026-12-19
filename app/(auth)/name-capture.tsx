@@ -364,9 +364,7 @@ export default function NameCaptureScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <View
-        style={styles.content}
-      >
+      <View style={styles.content}>
         <StandaloneBackTitleHeader
           title={TEXT.title}
           onBackPress={() => safeBack('/(auth)/sign-up')}

@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { gridDisk, latLngToCell } from 'h3-js';
 import {
-  gridDisk as browserDisk,
   latLngToCell as browserCell,
+  gridDisk as browserDisk,
 } from 'h3-js/dist/browser/h3-js.es.js';
 
 const known = [

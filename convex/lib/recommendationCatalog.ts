@@ -397,19 +397,23 @@ const BUSINESS_NEED_ORDER: Record<RecommendationStableId, number> = {
 };
 
 function compareCandidates(left: Candidate, right: Candidate) {
-  const generic = Number(left.stableId === 'campaign.create_first') -
+  const generic =
+    Number(left.stableId === 'campaign.create_first') -
     Number(right.stableId === 'campaign.create_first');
   if (generic) return generic;
   const priority = left.priority - right.priority;
   if (priority) return priority;
-  const need = BUSINESS_NEED_ORDER[left.stableId] - BUSINESS_NEED_ORDER[right.stableId];
+  const need =
+    BUSINESS_NEED_ORDER[left.stableId] - BUSINESS_NEED_ORDER[right.stableId];
   if (need) return need;
   const leftReach = safeCount(left.count ?? 0);
   const rightReach = safeCount(right.count ?? 0);
-  return rightReach - leftReach ||
+  return (
+    rightReach - leftReach ||
     CATEGORY_SEVERITY[left.category] - CATEGORY_SEVERITY[right.category] ||
     right.evidenceObservedAt - left.evidenceObservedAt ||
-    left.stableId.localeCompare(right.stableId);
+    left.stableId.localeCompare(right.stableId)
+  );
 }
 
 function addCandidate(
@@ -639,7 +643,8 @@ export function buildBusinessRecommendationCatalog(
         category: 'operational',
         priority: 2,
         title: 'קמפיין מושהה',
-        reason: 'אפשר לעיין בקמפיין. השהיה לבדה אינה מעידה שצריך להפעיל אותו מחדש.',
+        reason:
+          'אפשר לעיין בקמפיין. השהיה לבדה אינה מעידה שצריך להפעיל אותו מחדש.',
         ctaLabel: 'בדיקת קמפיין',
         action: { type: 'open_campaign', campaignId },
         entityId: campaignId,
@@ -724,34 +729,42 @@ export function buildBusinessRecommendationCatalog(
       const total = safeCount(inactive.value.count);
       const configured = inactive.value.activeWinbackConfigured === true;
       const covered = configured
-        ? Math.min(total, safeCount(inactive.value.activeWinbackCoveredCount ?? 0))
+        ? Math.min(
+            total,
+            safeCount(inactive.value.activeWinbackCoveredCount ?? 0)
+          )
         : 0;
       const count = total - covered;
-      if (count >= MIN_MEANINGFUL_SEGMENT_COUNT) addCandidate(candidates, {
-        stableId: 'retention.reengage_inactive',
-        category: 'retention',
-        priority: 2,
-        title: configured ? 'בדיקת כיסוי קמפיין החזרה' : 'החזרת לקוחות שלא ביקרו',
-        reason: configured
-          ? `${count} לקוחות לא מכוסים כרגע על ידי קמפיין החזרה פעיל. בדקו אם יש להתאים את הקמפיין הקיים.`
-          : count === 1
-            ? 'לקוח אחד חרג מסף חוסר הפעילות של העסק. כדאי לבדוק אם אפשר לעודד ביקור נוסף.'
-            : `${count} לקוחות חרגו מסף חוסר הפעילות של העסק. כדאי לבדוק אם אפשר לעודד ביקור נוסף.`,
-        ctaLabel: configured ? 'בדיקת קמפיינים פעילים' : 'בדיקת לקוחות להחזרה',
-        action: configured
-          ? { type: 'open_campaigns' }
-          : { type: 'open_customers_segment', segment: 'at_risk' },
-        count,
-        tone: 'retention',
-        ...evidence(
-          'retention.reengage_inactive',
-          inactive.observedAt,
-          input.schemaVersion,
+      if (count >= MIN_MEANINGFUL_SEGMENT_COUNT)
+        addCandidate(candidates, {
+          stableId: 'retention.reengage_inactive',
+          category: 'retention',
+          priority: 2,
+          title: configured
+            ? 'בדיקת כיסוי קמפיין החזרה'
+            : 'החזרת לקוחות שלא ביקרו',
+          reason: configured
+            ? `${count} לקוחות לא מכוסים כרגע על ידי קמפיין החזרה פעיל. בדקו אם יש להתאים את הקמפיין הקיים.`
+            : count === 1
+              ? 'לקוח אחד חרג מסף חוסר הפעילות של העסק. כדאי לבדוק אם אפשר לעודד ביקור נוסף.'
+              : `${count} לקוחות חרגו מסף חוסר הפעילות של העסק. כדאי לבדוק אם אפשר לעודד ביקור נוסף.`,
+          ctaLabel: configured
+            ? 'בדיקת קמפיינים פעילים'
+            : 'בדיקת לקוחות להחזרה',
+          action: configured
+            ? { type: 'open_campaigns' }
+            : { type: 'open_customers_segment', segment: 'at_risk' },
           count,
-          inactive.value.evidenceFingerprint,
-          ...(configured ? ['active_winback', covered] : [])
-        ),
-      });
+          tone: 'retention',
+          ...evidence(
+            'retention.reengage_inactive',
+            inactive.observedAt,
+            input.schemaVersion,
+            count,
+            inactive.value.evidenceFingerprint,
+            ...(configured ? ['active_winback', covered] : [])
+          ),
+        });
     }
 
     const nearReward = facts.customerLifecycleSegments.nearReward;
@@ -854,13 +867,12 @@ export function buildBusinessRecommendationCatalog(
   }
 
   const eligible = [...candidates.values()].sort(compareCandidates);
-  const ranked = eligible
-    .filter(
-      (candidate) =>
-        !options?.suppressEvidence?.has(
-          `${candidate.stableId}|${candidate.evidenceFingerprint}`
-        )
-    );
+  const ranked = eligible.filter(
+    (candidate) =>
+      !options?.suppressEvidence?.has(
+        `${candidate.stableId}|${candidate.evidenceFingerprint}`
+      )
+  );
   const primaryIndex = ranked.findIndex(
     (candidate) => candidate.secondaryOnly !== true
   );

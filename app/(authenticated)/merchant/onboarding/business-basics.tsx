@@ -1,11 +1,6 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ScrollView,
-  StyleSheet,
-  TextInput,
-  View,
-} from 'react-native';
+import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ContinueButton } from '@/components/ContinueButton';
 import { OnboardingProgress } from '@/components/OnboardingProgress';
@@ -13,6 +8,7 @@ import { StandaloneBackTitleHeader } from '@/components/StandaloneBackTitleHeade
 import { AppText as Text } from '@/components/ui/AppText';
 import { PaintedPressable as Pressable } from '@/components/ui/PaintedPressable';
 import { useOnboarding } from '@/contexts/OnboardingContext';
+import { useUser } from '@/contexts/UserContext';
 import {
   webAccentFill,
   webAccentSoft,
@@ -41,12 +37,11 @@ import {
   type BusinessExampleId,
   CADENCE_LABELS,
 } from '@/lib/onboarding/businessOnboardingOptions';
-import { useBusinessOnboardingDraftPersistence } from '@/lib/onboarding/useBusinessOnboardingDraftPersistence';
-import { useUser } from '@/contexts/UserContext';
 import {
   clearMarketingAcquisition,
   getMarketingAcquisition,
 } from '@/lib/onboarding/marketingAcquisition';
+import { useBusinessOnboardingDraftPersistence } from '@/lib/onboarding/useBusinessOnboardingDraftPersistence';
 import { flexDirection } from '@/lib/rtl';
 
 type BusinessServiceType =
@@ -76,14 +71,6 @@ type ReasonId =
   | 'offers'
   | 'other';
 type UsageAreaId = 'nearby' | 'citywide' | 'online' | 'multiple';
-type AgeRangeId =
-  | '18-24'
-  | '25-34'
-  | '35-44'
-  | '45-54'
-  | '55+'
-  | 'not_specified';
-
 const SERVICE_TYPE_LIMIT = 6;
 const SERVICE_TAG_LIMIT = 8;
 const SERVICE_TAG_MIN_LENGTH = 2;
@@ -112,7 +99,6 @@ const TEXT = {
   discoveryLabel: 'איך שמעת עלינו?',
   reasonLabel: 'מה המטרה העיקרית?',
   usageAreasLabel: 'איפה העסק פעיל?',
-  ageLabel: 'טווח גילאים',
   businessExampleLabel: 'איזה סוג עסק זה?',
   cadenceLabel: 'כל כמה זמן לקוחות בדרך כלל חוזרים?',
   campaignLabel: 'אילו מבצעים יכולים להתאים?',
@@ -134,7 +120,6 @@ const TEXT = {
   discoveryRequired: 'יש לבחור איך שמעת עלינו.',
   reasonRequired: 'יש לבחור את המטרה העיקרית.',
   usageAreasRequired: 'יש לבחור לפחות אזור פעילות אחד.',
-  ageRequired: 'יש לבחור טווח גילאים.',
   businessExampleRequired: 'יש לבחור סוג עסק.',
   cadenceRequired: 'יש לבחור תדירות חזרה משוערת.',
   campaignRequired: 'יש לענות על שלושת סוגי המבצעים.',
@@ -165,15 +150,6 @@ const USAGE_AREAS: Array<{ id: UsageAreaId; label: string }> = [
   { id: 'citywide', label: 'ברחבי העיר' },
   { id: 'online', label: 'באונליין' },
   { id: 'multiple', label: 'בכמה סניפים' },
-];
-
-const AGE_RANGES: Array<{ id: AgeRangeId; label: string }> = [
-  { id: '18-24', label: '18-24' },
-  { id: '25-34', label: '25-34' },
-  { id: '35-44', label: '35-44' },
-  { id: '45-54', label: '45-54' },
-  { id: '55+', label: '+55' },
-  { id: 'not_specified', label: 'לא מציין' },
 ];
 
 const SERVICE_TYPES: Array<{ id: BusinessServiceType; label: string }> = [
@@ -462,9 +438,6 @@ export default function BusinessBasicsScreen() {
     if (businessOnboardingDraft.usageAreas.length === 0) {
       return TEXT.usageAreasRequired;
     }
-    if (!businessOnboardingDraft.ageRange) {
-      return TEXT.ageRequired;
-    }
     if (!selectedBusinessExample) {
       return TEXT.businessExampleRequired;
     }
@@ -523,9 +496,7 @@ export default function BusinessBasicsScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <View
-        style={styles.content}
-      >
+      <View style={styles.content}>
         <StandaloneBackTitleHeader
           title={TEXT.title}
           subtitle={TEXT.subtitle}
@@ -781,43 +752,6 @@ export default function BusinessBasicsScreen() {
                   })}
                 </View>
               </View>
-
-              {!businessOnboardingDraft.ageRange ? (
-                <View style={styles.field}>
-                  <Text style={styles.label}>{TEXT.ageLabel}</Text>
-                  <View style={styles.optionsWrap}>
-                    {AGE_RANGES.map((option) => {
-                      const selected =
-                        businessOnboardingDraft.ageRange === option.id;
-                      return (
-                        <Pressable
-                          key={option.id}
-                          onPress={() => {
-                            setBusinessOnboardingDraft((prev) => ({
-                              ...prev,
-                              ageRange: option.id,
-                            }));
-                            setError(null);
-                          }}
-                          style={[
-                            styles.optionChip,
-                            selected ? styles.optionChipOn : null,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.optionChipText,
-                              selected ? styles.optionChipTextOn : null,
-                            ]}
-                          >
-                            {option.label}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                </View>
-              ) : null}
 
               <View style={styles.field}>
                 <Text style={styles.label}>{TEXT.businessExampleLabel}</Text>

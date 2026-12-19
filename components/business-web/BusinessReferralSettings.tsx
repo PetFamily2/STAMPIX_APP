@@ -17,10 +17,10 @@ import {
 } from 'react';
 import {
   ActivityIndicator,
-  ScrollView,
-  StyleSheet,
   Text as RNText,
   TextInput as RNTextInput,
+  ScrollView,
+  StyleSheet,
   View,
 } from 'react-native';
 
@@ -33,6 +33,7 @@ function TextInput(props: ComponentProps<typeof RNTextInput>) {
     <RNTextInput {...props} style={[{ fontFamily: 'Heebo' }, props.style]} />
   );
 }
+
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   BusinessSettingsSubpageHeader,
@@ -672,8 +673,8 @@ export default function BusinessReferralSettingsScreen({
               <Text style={styles.metricLine}>1. לקוח משתף קישור הזמנה.</Text>
               <Text style={styles.metricLine}>2. חבר חדש מצטרף לעסק.</Text>
               <Text style={styles.metricLine}>
-                3. ההטבה ניתנת רק בחותמת הראשונה שנרשמת בסריקה. חותמת מאוחרת יותר
-                לא מזכה.
+                3. ההטבה ניתנת רק בחותמת הראשונה שנרשמת בסריקה. חותמת מאוחרת
+                יותר לא מזכה.
               </Text>
               {canEditConfig ? (
                 <Pressable onPress={() => setActiveTab('settings')}>
@@ -1018,9 +1019,13 @@ export default function BusinessReferralSettingsScreen({
               </Text>
 
               <View style={styles.subSection}>
-                <Text style={styles.subSectionTitle}>לקוחות שהזמינו הכי הרבה</Text>
+                <Text style={styles.subSectionTitle}>
+                  לקוחות שהזמינו הכי הרבה
+                </Text>
                 {(performanceQuery.topReferrers ?? []).length === 0 ? (
-                  <Text style={styles.emptyText}>אין עדיין לקוחות שהזמינו.</Text>
+                  <Text style={styles.emptyText}>
+                    אין עדיין לקוחות שהזמינו.
+                  </Text>
                 ) : (
                   (performanceQuery.topReferrers ?? []).map((row, index) => (
                     <View

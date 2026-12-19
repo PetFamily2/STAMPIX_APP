@@ -1,12 +1,7 @@
 import { usePreventRemove } from '@react-navigation/native';
 import { useConvexAuth, useMutation, useQuery } from 'convex/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Platform,
-  StyleSheet,
-  TextInput,
-  View,
-} from 'react-native';
+import { Platform, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useBusinessWebUnsavedChanges } from '@/components/business-web/BusinessWebRouteContext';
 import { ContinueButton } from '@/components/ContinueButton';
@@ -19,7 +14,6 @@ import { useOnboarding } from '@/contexts/OnboardingContext';
 import { api } from '@/convex/_generated/api';
 import { Alert } from '@/lib/alert';
 import {
-  webAccentFill,
   webBody,
   webField,
   webInputTypography,
@@ -38,48 +32,13 @@ import { useBusinessOnboardingDraftPersistence } from '@/lib/onboarding/useBusin
 import { useOnboardingTracking } from '@/lib/onboarding/useOnboardingTracking';
 import { flexDirection } from '@/lib/rtl';
 
-type AgeRangeId =
-  | '18-24'
-  | '25-34'
-  | '35-44'
-  | '45-54'
-  | '55+'
-  | 'not_specified';
-
-const TEXT = {
-  title: 'נעים להכיר - כמה פרטים קצרים',
-  subtitle: 'זה עוזר לנו להתאים את ההדרכה וההצעות אליך',
-  firstNameLabel: 'שם פרטי',
-  firstNamePlaceholder: 'שם פרטי',
-  lastNameLabel: 'שם משפחה',
-  lastNamePlaceholder: 'שם משפחה',
-  ageLabel: 'טווח גילאים',
-  saveErrorTitle: 'שגיאה בשמירה',
-  saveErrorMessage: 'לא הצלחנו לשמור את השם נסו שוב',
-  exitTitle: 'לצאת מהקמת העסק?',
-  exitMessage: 'נשמור לך את ההתקדמות ותוכל/י לחזור לזה כל זמן.',
-  exitConfirm: 'לשמור ולצאת',
-  exitCancel: 'המשך עריכה',
-  exitFailed: 'לא הצלחנו לשמור את הטיוטה. נסו שוב.',
-};
-
-const AGE_RANGES: Array<{ id: AgeRangeId; label: string }> = [
-  { id: '18-24', label: '18-24' },
-  { id: '25-34', label: '25-34' },
-  { id: '35-44', label: '35-44' },
-  { id: '45-54', label: '45-54' },
-  { id: '55+', label: '+55' },
-  { id: 'not_specified', label: 'לא מציין' },
-];
-
 const SETUP_COPY = {
   title: 'פרטים אחרונים לפני שמקימים עסק',
-  subtitle: 'נשתמש בפרטים האלה לניהול החשבון ולהתאמה ראשונית של ההמלצות',
+  subtitle: 'השם ישמש לניהול החשבון שלך',
   firstNameLabel: 'שם פרטי',
   firstNamePlaceholder: 'שם פרטי',
   lastNameLabel: 'שם משפחה',
   lastNamePlaceholder: 'שם משפחה',
-  ageLabel: 'טווח גילאים',
   continue: 'המשך להקמת העסק',
   saveErrorTitle: 'שגיאה בשמירה',
   saveErrorMessage: 'לא הצלחנו לשמור את השם. נסו שוב.',
@@ -134,8 +93,6 @@ export default function OnboardingBusinessRoleScreen() {
   const { saveStep } = useBusinessOnboardingDraftPersistence();
   const firstName = businessOnboardingDraft.firstName;
   const lastName = businessOnboardingDraft.lastName;
-  const selectedAgeRange =
-    businessOnboardingDraft.ageRange as AgeRangeId | null;
   const setFirstName = useCallback(
     (value: string) => {
       setBusinessOnboardingDraft((prev) => ({ ...prev, firstName: value }));
@@ -145,12 +102,6 @@ export default function OnboardingBusinessRoleScreen() {
   const setLastName = useCallback(
     (value: string) => {
       setBusinessOnboardingDraft((prev) => ({ ...prev, lastName: value }));
-    },
-    [setBusinessOnboardingDraft]
-  );
-  const setSelectedAgeRange = useCallback(
-    (value: AgeRangeId | null) => {
-      setBusinessOnboardingDraft((prev) => ({ ...prev, ageRange: value }));
     },
     [setBusinessOnboardingDraft]
   );
@@ -174,11 +125,10 @@ export default function OnboardingBusinessRoleScreen() {
   const didSyncStepRef = useRef(false);
   const lastNameInputRef = useRef<TextInput>(null);
 
-  const { completeStep, trackChoice, trackContinue, trackError } =
-    useOnboardingTracking({
-      screen: 'onboarding_business_role',
-      role: 'business',
-    });
+  const { completeStep, trackContinue, trackError } = useOnboardingTracking({
+    screen: 'onboarding_business_role',
+    role: 'business',
+  });
 
   useEffect(() => {
     if (didSyncStepRef.current) {
@@ -221,11 +171,8 @@ export default function OnboardingBusinessRoleScreen() {
   }, [firstName, lastName, setFirstName, setLastName, user]);
 
   const canContinue = useMemo(
-    () =>
-      firstName.trim().length > 0 &&
-      lastName.trim().length > 0 &&
-      selectedAgeRange !== null,
-    [firstName, lastName, selectedAgeRange]
+    () => firstName.trim().length > 0 && lastName.trim().length > 0,
+    [firstName, lastName]
   );
 
   const handleLeave = async () => {
@@ -270,7 +217,7 @@ export default function OnboardingBusinessRoleScreen() {
   usePreventRemove(dirty && !exitConfirmed, () => handleExitIntent());
 
   const handleContinue = async () => {
-    if (!canContinue || saving.current || isLeaving || !selectedAgeRange) {
+    if (!canContinue || saving.current || isLeaving) {
       return;
     }
 
@@ -310,11 +257,7 @@ export default function OnboardingBusinessRoleScreen() {
         // Keep onboarding flow moving even if draft persistence fails.
       }
 
-      completeStep({
-        age_range: selectedAgeRange,
-        first_name_length: normalizedFirstName.length,
-        last_name_length: normalizedLastName.length,
-      });
+      completeStep();
       setDirty(false);
       safePush(BUSINESS_ONBOARDING_ROUTES.businessBasics);
     } catch (error) {
@@ -345,7 +288,7 @@ export default function OnboardingBusinessRoleScreen() {
         );
         return;
       }
-      trackError('name', 'SAVE_FAILED', { age_range: selectedAgeRange });
+      trackError('name', 'SAVE_FAILED');
       Alert.alert(SETUP_COPY.saveErrorTitle, SETUP_COPY.saveErrorMessage);
     } finally {
       saving.current = false;
@@ -355,9 +298,7 @@ export default function OnboardingBusinessRoleScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <View
-        style={styles.content}
-      >
+      <View style={styles.content}>
         <StandaloneBackTitleHeader
           title={SETUP_COPY.title}
           subtitle={SETUP_COPY.subtitle}
@@ -428,46 +369,6 @@ export default function OnboardingBusinessRoleScreen() {
               textAlign="right"
               accessibilityLabel={SETUP_COPY.lastNameLabel}
             />
-          </View>
-        </View>
-
-        <View style={styles.ageSection}>
-          <Text style={styles.inputLabel}>{SETUP_COPY.ageLabel}</Text>
-          <View style={styles.ageGrid}>
-            {AGE_RANGES.map((range) => {
-              const isSelected = selectedAgeRange === range.id;
-              return (
-                <Pressable
-                  key={range.id}
-                  onPress={() => {
-                    setDirty(true);
-                    setSelectedAgeRange(range.id);
-                    trackChoice('age_range', range.id);
-                  }}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isSelected }}
-                  style={styles.agePressable}
-                >
-                  <View
-                    style={[
-                      styles.ageChip,
-                      isSelected ? styles.ageChipSelected : styles.ageChipIdle,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.ageChipText,
-                        isSelected
-                          ? styles.ageChipTextSelected
-                          : styles.ageChipTextIdle,
-                      ]}
-                    >
-                      {range.label}
-                    </Text>
-                  </View>
-                </Pressable>
-              );
-            })}
           </View>
         </View>
 
@@ -577,46 +478,6 @@ const styles = StyleSheet.create({
     writingDirection: 'rtl',
     ...webField,
     ...webInputTypography,
-  },
-  ageSection: {
-    marginTop: 20,
-  },
-  ageGrid: {
-    flexDirection: flexDirection.row,
-    flexWrap: 'wrap',
-    columnGap: 8,
-    rowGap: 8,
-    justifyContent: 'space-between',
-  },
-  agePressable: {
-    width: '31%',
-  },
-  ageChip: {
-    minHeight: 42,
-    borderRadius: 14,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 6,
-  },
-  ageChipIdle: {
-    backgroundColor: '#F8FAFC',
-    borderColor: '#E2E8F0',
-  },
-  ageChipSelected: {
-    backgroundColor: '#2F66E8',
-    borderColor: '#2F66E8',
-    ...webAccentFill,
-  },
-  ageChipText: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  ageChipTextIdle: {
-    color: '#9AA4B8',
-  },
-  ageChipTextSelected: {
-    color: '#FFFFFF',
   },
   footer: {
     marginTop: 'auto',

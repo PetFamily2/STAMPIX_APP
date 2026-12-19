@@ -1,7 +1,6 @@
 import { useQuery } from 'convex/react';
 import { Component, type ReactNode } from 'react';
 import { Modal, ScrollView, StyleSheet, View } from 'react-native';
-import { BusinessWebProductOffers } from './BusinessWebProductOffers';
 import { BusinessWebDialog } from '@/components/business-web/BusinessWebDialog';
 import { LoyaltyCardClassic } from '@/components/loyalty/LoyaltyCardClassic';
 import { PwaButton } from '@/components/pwa-ui/PwaButton';
@@ -13,6 +12,7 @@ import { useActiveBusiness } from '@/hooks/useActiveBusiness';
 import { webCustomerStateLabel } from '@/lib/customers/webCustomerGuidance';
 import { BUSINESS_WEB_TOKENS as TOKENS } from '@/lib/design/businessWebTokens';
 import { rtlBaseText } from '@/lib/rtl';
+import { BusinessWebProductOffers } from './BusinessWebProductOffers';
 
 type Props = {
   businessId: Id<'businesses'>;
@@ -42,10 +42,7 @@ export function BusinessWebCustomerDetails(props: Props) {
   );
 }
 
-function CustomerDetailsContent({
-  businessId,
-  customerUserId,
-}: Props) {
+function CustomerDetailsContent({ businessId, customerUserId }: Props) {
   const card = useQuery(api.customerCards.getBusinessCustomerCard, {
     businessId,
     customerUserId,
@@ -81,7 +78,9 @@ function CustomerDetailsContent({
         <Text accessibilityRole="header" style={styles.title}>
           {card.customer.name}
         </Text>
-        <Text style={styles.caption}>{webCustomerStateLabel(card.summary.customerState)}</Text>
+        <Text style={styles.caption}>
+          {webCustomerStateLabel(card.summary.customerState)}
+        </Text>
         <Text style={styles.body}>
           ביקור אחרון:{' '}
           {new Date(card.summary.lastVisitAt).toLocaleDateString('he-IL')} ·{' '}

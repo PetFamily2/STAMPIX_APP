@@ -34,11 +34,11 @@ import {
   ensureSmartManagerOutcomeForContact,
   normalizeSmartManagerOutcomeCounters,
 } from './lib/smartManagerOutcomes';
+import { SMART_MANAGER_POLICY_V1 } from './lib/smartManagerPolicy';
 import {
   buildPreparedActionCopyContentHash,
   SMART_MANAGER_CHANNEL_STRATEGY_VERSION,
 } from './lib/smartManagerPreparedActions';
-import { SMART_MANAGER_POLICY_V1 } from './lib/smartManagerPolicy';
 import { SMART_MANAGER_SOURCE_LIMITS } from './lib/smartManagerSourceLimits';
 
 const AUDIT_RETENTION_MS = AI_AUDIT_RETENTION_MS;
@@ -869,15 +869,18 @@ export const claimSmartManagerDeliveryBatchInternal = internalMutation({
         });
         continue;
       }
-      if (await hasConflictingCampaignContact(ctx, {
-        businessId: run.businessId,
-        userId: recipient.userId,
-        campaignId: run.campaignId,
-        campaignRunId: run._id,
-        now,
-        cooldownDays: run.recipientContactCooldownDays ??
-          SMART_MANAGER_POLICY_V1.recipientContactCooldownDays,
-      })) {
+      if (
+        await hasConflictingCampaignContact(ctx, {
+          businessId: run.businessId,
+          userId: recipient.userId,
+          campaignId: run.campaignId,
+          campaignRunId: run._id,
+          now,
+          cooldownDays:
+            run.recipientContactCooldownDays ??
+            SMART_MANAGER_POLICY_V1.recipientContactCooldownDays,
+        })
+      ) {
         // The approved audience remains immutable; this recipient is no
         // longer contactable under the current contact-pressure rule.
         await ctx.db.patch(recipient._id, {

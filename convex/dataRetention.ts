@@ -1,3 +1,4 @@
+import { makeFunctionReference } from 'convex/server';
 import { v } from 'convex/values';
 
 import { internalMutation, type MutationCtx } from './_generated/server';
@@ -50,6 +51,9 @@ export async function purgeExpiredSupportRequestsImpl(
       continue;
     }
     if (row.status !== 'handled') {
+      // Open or reopened cases must not block the expiry index. Closing
+      // the case sets a new deadline in setSupportRequestStatus.
+      await ctx.db.patch(row._id, { purgeAfter: undefined });
       continue;
     }
     await ctx.db.delete(row._id);
@@ -177,40 +181,70 @@ export async function minimizeExpiredOnboardingResearchImpl(
   return { examined: rows.length, minimized: rows.length };
 }
 
-const cleanupArgs = { limit: v.optional(v.number()) };
+// Only schedule another transaction when a page was full. Limit both
+// the transaction size and the total per scheduled run.
+const MAX_BATCHES = 10;
+const cleanupArgs = {
+  limit: v.optional(v.number()),
+  batch: v.optional(v.number()),
+};
+type PageArgs = { limit?: number; batch?: number };
+function cleanupJob<T extends { examined: number }>(
+  name: string,
+  run: (ctx: MutationCtx, now: number, limit: number) => Promise<T>
+) {
+  const next = makeFunctionReference<'mutation', PageArgs, unknown>(
+    'dataRetention:' + name
+  );
+  return internalMutation({
+    args: cleanupArgs,
+    handler: async (ctx, { limit, batch = 1 }) => {
+      if (
+        !Number.isSafeInteger(batch) ||
+        batch < 1 ||
+        batch > MAX_BATCHES ||
+        (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1))
+      )
+        throw new Error('INVALID_RETENTION_BATCH');
+      const size = boundedLimit(limit);
+      const result = await run(ctx, Date.now(), size);
+      const full = result.examined === size;
+      const continuationScheduled = full && batch < MAX_BATCHES;
+      if (continuationScheduled)
+        await ctx.scheduler.runAfter(1000, next, {
+          limit: size,
+          batch: batch + 1,
+        });
+      return {
+        ...result,
+        continuationScheduled,
+        atBatchLimit: full && !continuationScheduled,
+      };
+    },
+  });
+}
 
-export const purgeExpiredSupportRequestsInternal = internalMutation({
-  args: cleanupArgs,
-  handler: async (ctx, { limit }) =>
-    await purgeExpiredSupportRequestsImpl(ctx, Date.now(), limit),
-});
-
-export const purgeExpiredAiCacheInternal = internalMutation({
-  args: cleanupArgs,
-  handler: async (ctx, { limit }) =>
-    await purgeExpiredAiCacheImpl(ctx, Date.now(), limit),
-});
-
-export const purgeExpiredAiAuditMetadataInternal = internalMutation({
-  args: cleanupArgs,
-  handler: async (ctx, { limit }) =>
-    await purgeExpiredAiAuditMetadataImpl(ctx, Date.now(), limit),
-});
-
-export const purgeExpiredTechnicalLogsInternal = internalMutation({
-  args: cleanupArgs,
-  handler: async (ctx, { limit }) =>
-    await purgeExpiredTechnicalLogsImpl(ctx, Date.now(), limit),
-});
-
-export const minimizeExpiredOnboardingDraftsInternal = internalMutation({
-  args: cleanupArgs,
-  handler: async (ctx, { limit }) =>
-    await minimizeExpiredOnboardingDraftsImpl(ctx, Date.now(), limit),
-});
-
-export const minimizeExpiredOnboardingResearchInternal = internalMutation({
-  args: cleanupArgs,
-  handler: async (ctx, { limit }) =>
-    await minimizeExpiredOnboardingResearchImpl(ctx, Date.now(), limit),
-});
+export const purgeExpiredSupportRequestsInternal = cleanupJob(
+  'purgeExpiredSupportRequestsInternal',
+  purgeExpiredSupportRequestsImpl
+);
+export const purgeExpiredAiCacheInternal = cleanupJob(
+  'purgeExpiredAiCacheInternal',
+  purgeExpiredAiCacheImpl
+);
+export const purgeExpiredAiAuditMetadataInternal = cleanupJob(
+  'purgeExpiredAiAuditMetadataInternal',
+  purgeExpiredAiAuditMetadataImpl
+);
+export const purgeExpiredTechnicalLogsInternal = cleanupJob(
+  'purgeExpiredTechnicalLogsInternal',
+  purgeExpiredTechnicalLogsImpl
+);
+export const minimizeExpiredOnboardingDraftsInternal = cleanupJob(
+  'minimizeExpiredOnboardingDraftsInternal',
+  minimizeExpiredOnboardingDraftsImpl
+);
+export const minimizeExpiredOnboardingResearchInternal = cleanupJob(
+  'minimizeExpiredOnboardingResearchInternal',
+  minimizeExpiredOnboardingResearchImpl
+);

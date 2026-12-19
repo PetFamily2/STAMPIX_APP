@@ -13,8 +13,8 @@ import {
   wizardStepError,
 } from '@/lib/campaigns/campaignWizard';
 import {
-  BUSINESS_WEB_TOKENS as TOKENS,
   businessWebTypographyCss,
+  BUSINESS_WEB_TOKENS as TOKENS,
 } from '@/lib/design/businessWebTokens';
 
 const STEPS = [

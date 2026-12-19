@@ -80,7 +80,11 @@ const MARKETING_CONSENT_SOURCE_UNION = v.union(
   v.literal('account_details')
 );
 
-type TermsAcceptanceSource = 'signup_email' | 'signup_google' | 'signup_apple' | 'existing_oauth_explicit';
+type TermsAcceptanceSource =
+  | 'signup_email'
+  | 'signup_google'
+  | 'signup_apple'
+  | 'existing_oauth_explicit';
 
 async function ensureLegalAcceptance(
   ctx: MutationCtx,
@@ -127,13 +131,18 @@ export const hasCurrentWebTermsAcceptance = query({
   handler: async (ctx, { expectedUserId }) => {
     const user = await getCurrentUserOrNull(ctx);
     if (!user || user._id !== expectedUserId) return null;
-    return (await ctx.db.query('legalAcceptances')
-      .withIndex('by_user_document_version_business', q => q
-        .eq('userId', user._id)
-        .eq('documentKind', 'terms')
-        .eq('version', WEB_LEGAL_VERSION)
-        .eq('businessId', undefined))
-      .unique()) !== null;
+    return (
+      (await ctx.db
+        .query('legalAcceptances')
+        .withIndex('by_user_document_version_business', (q) =>
+          q
+            .eq('userId', user._id)
+            .eq('documentKind', 'terms')
+            .eq('version', WEB_LEGAL_VERSION)
+            .eq('businessId', undefined)
+        )
+        .unique()) !== null
+    );
   },
 });
 
@@ -145,8 +154,10 @@ export const acceptCurrentTerms = mutation({
   },
   handler: async (ctx, { source, webLegalVersion, expectedUserId }) => {
     const user = await requireCurrentUser(ctx);
-    if (source === 'existing_oauth_explicit' &&
-        (expectedUserId !== user._id || webLegalVersion !== WEB_LEGAL_VERSION)) {
+    if (
+      source === 'existing_oauth_explicit' &&
+      (expectedUserId !== user._id || webLegalVersion !== WEB_LEGAL_VERSION)
+    ) {
       throw new Error('EXISTING_ACCOUNT_CONSENT_CONTEXT_MISMATCH');
     }
     return await ensureLegalAcceptance(ctx, {

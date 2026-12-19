@@ -590,6 +590,7 @@ export async function buildCustomerLifecycleSnapshotForBusiness(
   businessId: Id<'businesses'>,
   options?: {
     referenceNow?: number;
+    hideContactFallback?: boolean;
   }
 ) {
   const now = options?.referenceNow ?? Date.now();
@@ -831,11 +832,12 @@ export async function buildCustomerLifecycleSnapshotForBusiness(
       businessId,
       customerId: customer._id,
       primaryMembershipId: primary.membership._id,
-      name:
-        customer.fullName ??
-        customer.email ??
-        customer.externalId ??
-        'Customer',
+      name: options?.hideContactFallback
+        ? customer.fullName?.trim() || 'לקוח'
+        : (customer.fullName ??
+          customer.email ??
+          customer.externalId ??
+          'Customer'),
       phone: customer.phone ?? null,
       joinedAt,
       joinedDaysAgo,

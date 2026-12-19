@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { verifyWebBuildEnvironment } from './lib/web-build-environment.mjs';
+
 const directory = process.argv[2];
 if (!directory) throw new Error('EXPORT_DIRECTORY_REQUIRED');
 const sha = execFileSync('git', ['rev-parse', 'HEAD'], {
@@ -10,6 +12,14 @@ const sha = execFileSync('git', ['rev-parse', 'HEAD'], {
 }).trim();
 if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error('INVALID_EXPORT_REVISION');
 const html = readFileSync(join(directory, 'index.html'), 'utf8');
+const entry = html.match(
+  /src="\/(_expo\/static\/js\/web\/index-[a-f0-9]+\.js)"/
+)?.[1];
+if (!entry) throw new Error('PWA_ENTRY_NOT_FOUND');
+verifyWebBuildEnvironment(
+  readFileSync(join(directory, entry), 'utf8'),
+  process.env
+);
 const manifest = JSON.parse(
   readFileSync(join(directory, 'manifest.webmanifest'), 'utf8')
 );

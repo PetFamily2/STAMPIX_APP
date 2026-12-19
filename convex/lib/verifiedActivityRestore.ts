@@ -7,6 +7,7 @@ export type RestorableBusiness = {
 export type RestorableProgram = {
   isActive?: boolean;
   isArchived?: boolean;
+  archivedAt?: number;
   status?: string;
 };
 
@@ -25,15 +26,23 @@ export function selectVerifiedBusinesses<T extends RestorableBusiness>(
 }
 
 export function programNeedsActivityRestore(program: RestorableProgram) {
-  return program.isArchived !== true && program.isActive !== true;
+  return (
+    program.status === 'active' &&
+    program.isActive === false &&
+    program.isArchived !== true &&
+    program.archivedAt === undefined
+  );
 }
 
-export function ownerActivityPatch(user: {
-  customerOnboardedAt?: number;
-  businessOnboardedAt?: number;
-  activeMode?: string;
-  createdAt?: number;
-}, now: number) {
+export function ownerActivityPatch(
+  user: {
+    customerOnboardedAt?: number;
+    businessOnboardedAt?: number;
+    activeMode?: string;
+    createdAt?: number;
+  },
+  now: number
+) {
   const stamp =
     typeof user.createdAt === 'number' && user.createdAt > 0
       ? user.createdAt

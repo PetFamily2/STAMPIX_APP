@@ -61,8 +61,8 @@ self.addEventListener('fetch', (event) => {
     );
   } else if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request, { cache: 'no-store' }).catch(
-        async () => offlineNavigationResponse(await caches.match(OFFLINE))
+      fetch(request, { cache: 'no-store' }).catch(async () =>
+        offlineNavigationResponse(await caches.match(OFFLINE))
       )
     );
   }
