@@ -55,7 +55,10 @@ export const acceptActivationTerms = mutation({
 // Missing/malformed provider configuration never renders an actionable checkout.
 export const getCheckoutAvailability = query({
   args: { businessId: v.id('businesses') },
-  returns: v.object({ available: v.boolean() }),
+  returns: v.object({
+    available: v.boolean(),
+    returnOrigin: v.optional(v.string()),
+  }),
   handler: async (ctx, { businessId }) => {
     await requireActorHasBusinessCapability(
       ctx,
@@ -63,7 +66,11 @@ export const getCheckoutAvailability = query({
       'manage_subscription'
     );
     try {
-      return { available: resolveSumitConfig(process.env).liveCheckoutEnabled };
+      const config = resolveSumitConfig(process.env);
+      if (!config.liveCheckoutEnabled || !config.webOrigin) {
+        return { available: false };
+      }
+      return { available: true, returnOrigin: config.webOrigin };
     } catch {
       return { available: false };
     }

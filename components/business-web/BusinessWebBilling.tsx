@@ -29,7 +29,11 @@ import {
   PLAN_ORDER,
   planConfig,
 } from '@/lib/billing/productionContract';
-import { rememberPendingSumitCheckout } from '@/lib/billing/sumitWebReturn';
+import {
+  canOpenSumitCheckout,
+  matchesSumitOrigin,
+  rememberPendingSumitCheckout,
+} from '@/lib/billing/sumitWebReturn';
 import { WEB_TAX_POLICY } from '@/lib/billing/webTaxPolicy';
 import { BUSINESS_WEB_TOKENS as TOKENS } from '@/lib/design/businessWebTokens';
 import { WEB_LEGAL_VERSION } from '@/lib/legalWebContract';
@@ -144,11 +148,21 @@ export function BusinessWebBilling({
 
   const documents = useMemo(() => overview?.documents ?? [], [overview]);
 
+  const returnOrigin = checkoutAvailability?.returnOrigin;
+  const wrongOrigin =
+    checkoutAvailability?.available === true &&
+    typeof window !== 'undefined' &&
+    !matchesSumitOrigin(window.location.origin, returnOrigin);
+
   async function handleCheckout(plan: BusinessPlan) {
     if (!activeBusinessId || pendingPlan || overview?.hasCurrentPaidAccess) {
       return;
     }
-    if (checkoutAvailability?.available !== true || !termsAccepted) {
+    if (
+      wrongOrigin ||
+      checkoutAvailability?.available !== true ||
+      !termsAccepted
+    ) {
       return;
     }
     setActionError('');
@@ -169,6 +183,12 @@ export function BusinessWebBilling({
         result.hosted === true &&
         typeof result.paymentPageLink === 'string'
       ) {
+        if (!canOpenSumitCheckout(window.location.origin, result)) {
+          setActionError(
+            'כתובת החזרה מהתשלום אינה תואמת. לא נפתח דף תשלום. רעננו את העמוד ובדקו את כתובת האתר.'
+          );
+          return;
+        }
         rememberPendingSumitCheckout(result.checkoutId);
         onCheckoutStarted?.(result.checkoutId);
         window.location.assign(result.paymentPageLink);
@@ -235,6 +255,7 @@ export function BusinessWebBilling({
   const selectedPrice =
     planConfig[selectedPlan].pricing[displayedBillingPeriod];
   const checkoutDisabled =
+    wrongOrigin ||
     hasCurrentPaidAccess ||
     pendingPlan !== null ||
     checkoutAvailability?.available !== true ||
@@ -344,6 +365,16 @@ export function BusinessWebBilling({
               <Text style={styles.renewButtonText}>חידוש המנוי</Text>
             </Pressable>
           ) : null}
+        </View>
+      ) : null}
+
+      {wrongOrigin && !hasCurrentPaidAccess ? (
+        <View accessibilityLiveRegion="polite" style={styles.errorBanner}>
+          <Text selectable={true} style={styles.errorText}>
+            {returnOrigin
+              ? `כדי לחזור לאותו חשבון לאחר התשלום, פתחו את ${returnOrigin} והתחברו עם אותו חשבון עסקי. ודאו ששם העסק נכון לפני התשלום.`
+              : 'כתובת החזרה מהתשלום אינה זמינה. התשלום מושבת זמנית.'}
+          </Text>
         </View>
       ) : null}
 
@@ -518,7 +549,7 @@ export function BusinessWebBilling({
               ? 'המסלול הנוכחי'
               : hasCurrentPaidAccess
                 ? 'שינוי מסלול אינו זמין בגרסה זו'
-                : checkoutAvailability?.available !== true
+                : wrongOrigin || checkoutAvailability?.available !== true
                   ? 'התשלום אינו זמין כרגע'
                   : !termsAccepted
                     ? 'יש לאשר את תנאי העסק'
