@@ -202,3 +202,21 @@ test('redacted activity does not hide older visible entries or reveal removed cu
   expect(ctx.eventLimits).toEqual([2, 2, 128]);
   expect(ctx.getFullCollectCount()).toBe(0);
 });
+
+test('missing user references do not displace older stamps', async () => {
+  const ctx = createCtx(Array.from({ length: 5 }, (_, i) => ({
+    _id: String(i),
+    customerUserId: i < 3 ? 'deleted' : 'customer',
+    type: 'STAMP_ADDED',
+    createdAt: 1000 - i,
+    programId: 'program_1',
+    businessId: 'biz_1',
+  })));
+  const items = await getRecentActivity._handler(ctx, {
+    businessId: 'biz_1',
+    limit: 2,
+  });
+  expect(items.map((item) => item.id)).toEqual(['3', '4']);
+  expect(ctx.eventLimits).toEqual([2, 2, 128]);
+  expect(ctx.getFullCollectCount()).toBe(0);
+});

@@ -126,17 +126,29 @@ export const getRecentActivity = query({
         .order('desc')
         .take(count);
 
-    // Keep the normal two indexed reads small. Only widen a partition
-    // when recent rows have no customer reference after account deletion.
+    const customers = new Map<string, Doc<'users'> | null>();
     const candidates = async (type: string) => {
-      const recent = await readType(type, safeLimit);
-      if (
-        recent.length < safeLimit ||
-        recent.every((row) => row.customerUserId)
-      ) {
-        return recent;
+      let reads = 0;
+      const visible: Doc<'events'>[] = [];
+      let rows = await readType(type, safeLimit);
+      const seen = new Set<string>();
+      for (let pass = 0; pass < 2; pass++) {
+        for (const row of rows) {
+          const id = row.customerUserId;
+          if (!id || seen.has(row._id)) continue;
+          seen.add(row._id);
+          if (!customers.has(id)) {
+            if (reads >= 10) break;
+            reads++;
+            customers.set(id, await ctx.db.get(id));
+          }
+          if (customers.get(id)) visible.push(row);
+          if (visible.length === safeLimit) return visible;
+        }
+        if (pass || rows.length < safeLimit) break;
+        rows = await readType(type, 128);
       }
-      return readType(type, 128);
+      return visible;
     };
     const [stamps, redemptions] = await Promise.all([
       candidates('STAMP_ADDED'),
@@ -158,9 +170,7 @@ export const getRecentActivity = query({
       if (!event.customerUserId) {
         continue;
       }
-      const customer = (await ctx.db.get(
-        event.customerUserId
-      )) as Doc<'users'> | null;
+      const customer = customers.get(event.customerUserId);
       if (!customer) {
         continue;
       }
