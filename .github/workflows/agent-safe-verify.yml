@@ -95,12 +95,20 @@ jobs:
       - name: Check repository diff formatting
         run: git diff --check
 
+      - name: Package exact QA revision with hosting checks
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 26 && github.head_ref == 'integration/release-hardening-20261111'
+        run: |
+          git switch -c integration/release-hardening-20261111
+          node scripts/export-cloudflare-preview.mjs
+          test "$(find .tmp -maxdepth 1 -type d -name 'cloudflare-preview-*' | wc -l)" -eq 1
+          mv .tmp/cloudflare-preview-* "$RUNNER_TEMP/qa-pages"
+
       - name: Retain verified QA export for one day
         if: github.event_name == 'pull_request' && github.event.pull_request.number == 26 && github.head_ref == 'integration/release-hardening-20261111'
         uses: actions/upload-artifact@v4
         with:
           name: stampaix-qa-${{ github.event.pull_request.head.sha }}
-          path: ${{ runner.temp }}/agent-safe-export/
+          path: ${{ runner.temp }}/qa-pages/
           if-no-files-found: error
           retention-days: 1
 
