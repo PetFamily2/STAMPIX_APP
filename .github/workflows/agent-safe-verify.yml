@@ -95,6 +95,15 @@ jobs:
       - name: Check repository diff formatting
         run: git diff --check
 
+      - name: Retain verified QA export for one day
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 26 && github.head_ref == 'integration/release-hardening-20261111'
+        uses: actions/upload-artifact@v4
+        with:
+          name: stampaix-qa-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/agent-safe-export/
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Record verification boundary
         if: always()
         run: |
