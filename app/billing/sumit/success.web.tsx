@@ -53,10 +53,10 @@ export default function SumitSuccessReturnScreen() {
         } else if (result.ok === true) {
           setState('pending');
         } else {
-          setState('failed');
+          setState('unconfirmed');
         }
       })
-      .catch(() => setState('failed'));
+      .catch(() => setState('unconfirmed'));
   }, [checkoutId, isAuthenticated, paymentId, verifyPayment]);
 
   if (isLoading) {
@@ -69,7 +69,7 @@ export default function SumitSuccessReturnScreen() {
     <SumitReturnSurface
       state={state}
       onboardingHref={
-        isMarketingCheckout(user?._id, checkoutId)
+        state === 'verified' && isMarketingCheckout(user?._id, checkoutId)
           ? BUSINESS_ONBOARDING_ROUTES.entry
           : undefined
       }

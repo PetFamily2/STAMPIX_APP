@@ -20,6 +20,7 @@ export type SumitReturnState =
   | 'pending'
   | 'awaiting_verification'
   | 'reauthentication'
+  | 'unconfirmed'
   | 'failed'
   | 'canceled';
 
@@ -47,6 +48,11 @@ const COPY: Record<SumitReturnState, { title: string; description: string }> = {
     title: 'נדרשת התחברות מחדש כדי לאמת את התשלום.',
     description:
       'אל תשלמו שוב. התחברו לחשבון שממנו התחלתם את התשלום, ולאחר מכן חזרו לעמוד הזה כדי להמשיך באימות המאובטח.',
+  },
+  unconfirmed: {
+    title: 'צריך לבדוק את מצב המנוי',
+    description:
+      'אין כרגע אישור לתשלום בחשבון הזה. אל תשלמו שוב. ודאו שנכנסתם לחשבון שממנו התחלתם את הרכישה ובדקו את המנוי והחשבוניות של אותו עסק. אם המנוי לא מופיע, פנו לתמיכה.',
   },
   failed: {
     title: 'לא הצלחנו לאמת את התשלום כרגע.',
@@ -102,7 +108,9 @@ export function SumitReturnSurface({
         {state !== 'verifying' ? (
           <Pressable
             accessibilityLabel={
-              onboardingHref ? 'המשך להקמת העסק' : 'חזרה לחיוב וחשבוניות'
+              state === 'reauthentication'
+                ? 'מעבר להתחברות'
+                : onboardingHref ? 'המשך להקמת העסק' : 'חזרה לחיוב וחשבוניות'
             }
             accessibilityRole="link"
             onPress={() =>
