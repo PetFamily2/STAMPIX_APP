@@ -83,8 +83,10 @@ export function noteContinuousQr(input: {
   } else if (input.held && qr !== input.held.value) {
     // A new string while the previous code never left is a refreshed token.
     if (!awayFor(input.held, input.now, CUSTOMER_HANDOFF_MS)) {
+      // A new code arriving early must not restart the handoff on every frame.
+      // No empty frame means no handoff. Seeing the original QR clears the gap.
       return {
-        held: { ...input.held, seen: input.now, absentSince: null },
+        held: { ...input.held, seen: input.now },
         action: 'ignore',
         reset: false,
       };
