@@ -8,6 +8,7 @@ import { manualQaPasswordProfile } from '../lib/auth/manualQaPolicy';
 import type { Id } from './_generated/dataModel';
 import { mutation, query } from './_generated/server';
 import { normalizeEmailAddress } from './lib/email';
+import { assertRegistrationOpen } from './lib/registration';
 import { generateNumericCode } from './lib/secureRandom';
 import { normalizeSignInEmail } from './lib/signInEmail';
 import { linkVerifiedEmailOtpToExistingOAuthUser } from './lib/verifiedEmailAccountLink';
@@ -368,6 +369,7 @@ async function linkIdentityToUser(
   const fullName =
     input.fullName ?? joinNameParts(firstName, lastName) ?? 'User';
 
+  assertRegistrationOpen();
   const userId = await ctx.db.insert('users', {
     externalId: `${input.provider}:${input.providerUserId}`,
     email: input.email ?? undefined,

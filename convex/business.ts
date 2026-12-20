@@ -33,6 +33,7 @@ import {
   generateOpaqueToken,
   generatePublicId,
 } from './lib/ids';
+import { assertRegistrationOpen } from './lib/registration';
 import { markSmartManagerDirty } from './lib/smartManagerDirty';
 import { sendPushNotificationToUser } from './pushNotifications';
 import {
@@ -697,6 +698,7 @@ export async function createBusinessForOwner(
   ctx: any,
   input: BusinessCreationInput
 ) {
+  assertRegistrationOpen();
   const now = input.now ?? Date.now();
   await assertMvpAdditionalBusinessCreationAllowed(ctx, input.ownerUserId, {
     allowAdditional: input.allowAdditional === true,
