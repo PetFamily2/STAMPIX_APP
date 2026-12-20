@@ -358,8 +358,7 @@ export async function stageProductionSumitPayment(
 ) {
   const { env, payment, checkoutId, now } = input;
   if (
-    env.CONVEX_CLOUD_URL !== 'https://aware-llama-850.convex.cloud' ||
-    !inspectSumitProductionReadiness(env).configurationReady ||
+    !inspectSumitProductionReadiness(env).settlementGatePassed ||
     !checkoutId.startsWith('su_live_')
   ) {
     throw new Error('SUMIT_PRODUCTION_NOT_ENABLED');

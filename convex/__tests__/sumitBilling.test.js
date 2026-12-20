@@ -1736,6 +1736,10 @@ describe('offline production SUMIT settlement rehearsal', () => {
       env: sumitEnv({
         SUMIT_ENV: 'production',
         CONVEX_CLOUD_URL: 'https://aware-llama-850.convex.cloud',
+        STAMPAIX_ENV: 'production',
+        SUMIT_VERIFIED_COMPANY_ID: '12345678',
+        SUMIT_APPROVED_COMPANY_ID: '12345678',
+        SUMIT_SETTLEMENT_MODE: 'enabled',
         SUMIT_WEB_ORIGIN: 'https://business.stampaix.com',
         SUMIT_PRODUCTS_JSON: JSON.stringify(catalog),
       }),
@@ -1744,6 +1748,49 @@ describe('offline production SUMIT settlement rehearsal', () => {
     };
     return { ctx, input, intent };
   }
+
+  test.each([
+    'SUMIT_ENV',
+    'SUMIT_COMPANY_ID',
+    'SUMIT_API_KEY',
+    'SUMIT_WEB_ORIGIN',
+    'SUMIT_PRODUCTS_JSON',
+    'CONVEX_CLOUD_URL',
+    'STAMPAIX_ENV',
+    'SUMIT_VERIFIED_COMPANY_ID',
+    'SUMIT_APPROVED_COMPANY_ID',
+    'SUMIT_SETTLEMENT_MODE',
+  ])('blocks before database access without %s', async (name) => {
+    const { input } = await setup();
+    delete input.env[name];
+    await expect(stageProductionSumitPayment({}, input)).rejects.toThrow(
+      'SUMIT_PRODUCTION_NOT_ENABLED'
+    );
+  });
+
+  test.each([
+    ['SUMIT_COMPANY_ID', '9999'],
+    ['SUMIT_APPROVED_COMPANY_ID', '9999'],
+    ['SUMIT_VERIFIED_COMPANY_ID', '9999'],
+    ['SUMIT_SETTLEMENT_MODE', 'true'],
+    ['CONVEX_DEPLOYMENT', 'dev:utmost-fennec-280'],
+  ])('rejects inconsistent %s', async (name, value) => {
+    const { input } = await setup();
+    input.env[name] = value;
+    await expect(stageProductionSumitPayment({}, input)).rejects.toThrow(
+      'SUMIT_PRODUCTION_NOT_ENABLED'
+    );
+  });
+
+  test('disabling settlement stops subsequent processing immediately', async () => {
+    const { ctx, input } = await setup();
+    await stageProductionSumitPayment(ctx, input);
+    input.env.SUMIT_SETTLEMENT_MODE = 'disabled';
+    await expect(stageProductionSumitPayment(ctx, input)).rejects.toThrow(
+      'SUMIT_PRODUCTION_NOT_ENABLED'
+    );
+    expect(ctx.rows('sumitProviderEvents')).toHaveLength(1);
+  });
 
   test('processes once per period and rejects an extra transaction', async () => {
     const { ctx, input } = await setup();

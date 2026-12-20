@@ -207,3 +207,19 @@ test('configured DEV checkout remains available on TEST only', () => {
   expect(config.liveCheckoutEnabled).toBe(true);
   expect(resolveSumitConfig(fixture(undefined, target)).liveApiEnabled).toBe(false);
 });
+
+test('server approvals never enable checkout or disclose company settings', () => {
+  const env = fixture(null, {
+    CONVEX_CLOUD_URL: 'https://aware-llama-850.convex.cloud',
+    STAMPAIX_ENV: 'production',
+    SUMIT_VERIFIED_COMPANY_ID: '987654321',
+    SUMIT_APPROVED_COMPANY_ID: '987654321',
+    SUMIT_SETTLEMENT_MODE: 'enabled',
+  });
+  const result = inspectSumitProductionReadiness(env);
+  expect(result.settlementGatePassed).toBe(true);
+  expect(result.liveCheckoutEnabled).toBe(false);
+  expect(resolveSumitConfig(env).liveApiEnabled).toBe(false);
+  expect(JSON.stringify(result)).not.toContain(env.SUMIT_COMPANY_ID);
+  expect(JSON.stringify(result)).not.toContain(env.SUMIT_API_KEY);
+});
