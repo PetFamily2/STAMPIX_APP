@@ -24,6 +24,7 @@ import {
   cameraStatusMessage,
 } from '../../lib/web-scanner/presentation';
 import { createRawWorkerDecoder } from '../../lib/web-scanner/rawWorker';
+import { withScannerLock } from '../../lib/web-scanner/scannerLock';
 import { recoveryIdentity } from '../../lib/web-scanner/recovery';
 import {
   readSavedScannerCamera,
@@ -191,17 +192,28 @@ export default function BusinessScanner(props: {
         navigator.onLine !== false && document.visibilityState === 'visible',
       valid,
     });
+    const lockAbort = new AbortController();
+    const retryVisible = () => {
+      if (!disposed && document.visibilityState === 'visible') {
+        document.removeEventListener('visibilitychange', retryVisible);
+        setRevision((r) => r + 1);
+      }
+    };
     const previousLease = lockLease.current;
     lockLease.current = previousLease
       .then(async () => {
         // Cleanup resolves the previous lease; wait for the browser to release it before reset acquires again.
         if (disposed) return;
-        await navigator.locks.request(
+        await withScannerLock(
+          navigator.locks,
           `stampaix:web-scanner:${scope.actorId}:${scope.businessId}`,
-          { ifAvailable: true },
-          async (lock) => {
-            if (!lock || disposed) {
-              if (!disposed) setBlocked('סורק אחר פתוח');
+          lockAbort.signal,
+          () => setBlocked('סורק אחר פתוח'),
+          async () => {
+            if (disposed) return;
+            if (document.visibilityState !== 'visible') {
+              setBlocked('הסורק יופעל כשהחלון יחזור להיות פעיל');
+              document.addEventListener('visibilitychange', retryVisible);
               return;
             }
             setBlocked(null);
@@ -382,6 +394,8 @@ export default function BusinessScanner(props: {
       commands.current = null;
       resetScan.current = null;
       restoreParked.current = null;
+      document.removeEventListener('visibilitychange', retryVisible);
+      lockAbort.abort();
       releaseLock?.();
       window.removeEventListener('online', onNetwork);
       window.removeEventListener('offline', onNetwork);
