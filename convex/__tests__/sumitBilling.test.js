@@ -929,6 +929,41 @@ describe('SUMIT server-to-server verification', () => {
     }
   });
 
+  test.each([
+    'pending',
+    'hosted_checkout_created',
+  ])('blocks a second tab during %s and allows retry at expiry', async (status) => {
+    const ctx = createMockCtx({ businesses: [business()] });
+    await seedCheckout(ctx);
+    const row = ctx.rows('sumitCheckoutIntents')[0];
+    await ctx.db.patch(row._id, { status });
+    const checkoutId = 'su_secondcheckout00001';
+    await expect(
+      seedCheckout(ctx, { checkoutId, now: row.expiresAt - 1 })
+    ).rejects.toThrow('SUMIT_CHECKOUT_PAYMENT_PENDING');
+    expect(ctx.rows('sumitCheckoutIntents')).toHaveLength(1);
+    await seedCheckout(ctx, { checkoutId, now: row.expiresAt });
+    expect(ctx.rows('sumitCheckoutIntents')).toHaveLength(2);
+  });
+
+  test('flags distinct active instructions for the same product only', () => {
+    const compare = (extra) =>
+      compareSumitRecurringSnapshot({
+        provider: 'sumit',
+        recurringId: RECURRING_ID,
+        plan: 'starter',
+        billingPeriod: 'monthly',
+        expectedProductId: PRODUCT_ID,
+        items: [
+          recurringItem(),
+          recurringItem({ recurringId: '61099', ...extra }),
+        ],
+      }).discrepancies;
+    expect(compare({})).toContain('multiple_active_recurring_same_product');
+    expect(compare({ status: 'Cancelled' })).toEqual([]);
+    expect(compare({ providerProductId: 'other' })).toEqual([]);
+  });
+
   test('payment listing follows bounded StartIndex pagination', async () => {
     const starts = [];
     const pages = [
