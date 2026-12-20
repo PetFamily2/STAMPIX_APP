@@ -97,7 +97,7 @@ function DevicePermission({ kind }: { kind: 'camera' | 'geolocation' }) {
         setState('granted');
         setMessage(
           camera
-            ? 'הגישה אושרה. מצלמת הבדיקה כבר כובתה; אפשר לחזור לסריקה.'
+            ? 'הגישה אושרה. מצלמת הבדיקה כבר כובתה. אפשר לחזור לסריקה.'
             : 'הגישה אושרה. מיקום הבדיקה לא נשמר ולא נשלח.'
         );
       }
@@ -135,7 +135,7 @@ function DevicePermission({ kind }: { kind: 'camera' | 'geolocation' }) {
   const label = camera ? 'מצלמה לסריקה' : 'מיקום';
   const blocked =
     state === 'denied'
-      ? `ה${camera ? 'מצלמה' : 'מיקום'} חסום. שנו את ההרשאה בהגדרות האתר בדפדפן.`
+      ? `הגישה ל${camera ? 'מצלמה' : 'מיקום'} חסומה. כדי לאפשר גישה, שנו את ההרשאה בהגדרות האתר בדפדפן.`
       : state === 'unsupported'
         ? 'הדפדפן לא תומך באפשרות הזו.'
         : '';
