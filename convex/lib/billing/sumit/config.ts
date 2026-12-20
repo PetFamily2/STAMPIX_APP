@@ -152,7 +152,15 @@ export function resolveSumitConfig(
   const webOrigin = rawWebOrigin ? normalizeWebOrigin(rawWebOrigin) : null;
   const products = parseProducts(trimmed(env.SUMIT_PRODUCTS_JSON));
 
+  // A TEST terminal must never grant paid access on the live deployment.
+  const productionTarget =
+    env.CONVEX_CLOUD_URL === 'https://aware-llama-850.convex.cloud' ||
+    env.CONVEX_DEPLOYMENT?.trim().toLowerCase().startsWith('prod:') ||
+    ['prod', 'production'].includes(env.STAMPAIX_ENV?.trim().toLowerCase() ?? '');
   const missingApi = [
+    ...(productionTarget && environment === 'test'
+      ? ['SUMIT_TEST_FORBIDDEN_IN_PRODUCTION']
+      : []),
     ...(environment ? [] : ['SUMIT_ENV']),
     ...(companyId ? [] : ['SUMIT_COMPANY_ID']),
     ...(apiKey ? [] : ['SUMIT_API_KEY']),

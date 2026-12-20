@@ -2,6 +2,11 @@
 export function assertRegistrationOpen(
   env: Partial<Record<string, string | undefined>> = process.env
 ) {
+  // During migration the legacy flag may veto, never grant, registration.
+  const legacy = env.STAMPAIX_PUBLIC_SIGNUP;
+  if (legacy !== undefined && legacy !== 'true') {
+    throw new Error('REGISTRATION_CLOSED');
+  }
   const mode = env.STAMPAIX_REGISTRATION;
   if (mode === 'open') return;
   if (mode === undefined) {

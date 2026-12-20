@@ -25,3 +25,21 @@ test('DEV can be closed explicitly', () => {
     assertRegistrationOpen({ ...env, STAMPAIX_REGISTRATION: 'closed' })
   ).toThrow('REGISTRATION_CLOSED');
 });
+
+test('legacy registration settings cannot open a closed deployment', () => {
+  for (const legacy of ['false', '0', 'closed', '', 'unknown']) {
+    expect(() =>
+      assertRegistrationOpen({
+        STAMPAIX_PUBLIC_SIGNUP: legacy,
+        STAMPAIX_REGISTRATION: 'open',
+      })
+    ).toThrow('REGISTRATION_CLOSED');
+  }
+  expect(() =>
+    assertRegistrationOpen({ STAMPAIX_PUBLIC_SIGNUP: 'true' })
+  ).toThrow('REGISTRATION_CLOSED');
+  assertRegistrationOpen({
+    STAMPAIX_REGISTRATION: 'open',
+    STAMPAIX_PUBLIC_SIGNUP: 'true',
+  });
+});

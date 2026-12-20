@@ -185,3 +185,25 @@ test.each([
   );
   expect(result.blockers).toContain('SUMIT_PRODUCTION_PAGE_INVALID:pro_yearly');
 });
+
+test.each([
+  { CONVEX_CLOUD_URL: 'https://aware-llama-850.convex.cloud' },
+  { CONVEX_DEPLOYMENT: 'prod:example' },
+  { STAMPAIX_ENV: ' Production ' },
+])('blocks TEST credentials on a production deployment %j', (target) => {
+  const config = resolveSumitConfig(
+    fixture(undefined, { SUMIT_ENV: 'test', ...target })
+  );
+  expect(config.liveApiEnabled).toBe(false);
+  expect(config.liveCheckoutEnabled).toBe(false);
+  expect(config.missingCheckout).toContain('SUMIT_TEST_FORBIDDEN_IN_PRODUCTION');
+});
+
+test('configured DEV checkout remains available on TEST only', () => {
+  const target = { CONVEX_CLOUD_URL: 'https://utmost-fennec-280.convex.cloud' };
+  const config = resolveSumitConfig(
+    fixture(undefined, { ...target, SUMIT_ENV: 'test' })
+  );
+  expect(config.liveCheckoutEnabled).toBe(true);
+  expect(resolveSumitConfig(fixture(undefined, target)).liveApiEnabled).toBe(false);
+});
