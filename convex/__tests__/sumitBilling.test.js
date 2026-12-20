@@ -46,6 +46,7 @@ import {
   reconcileSUMITBillingInternal,
   refundSUMITPayment,
   resolveSUMITSubscriptionCheckout,
+  stageProductionSumitPayment,
   verifyAndApplyPayment,
 } from '../sumitBilling';
 
@@ -1716,4 +1717,69 @@ describe('SUMIT environment boundary', () => {
       expect(snapshot()).toBe(before);
     }
   );
+});
+
+describe('offline production SUMIT settlement rehearsal', () => {
+  async function setup() {
+    const ctx = createMockCtx({ businesses: [business()] });
+    const checkoutId = 'su_live_rehearsal000001';
+    await seedHistoricalCheckoutIntent(ctx, { checkoutId });
+    const intent = ctx.rows('sumitCheckoutIntents')[0];
+    intent.status = 'hosted_checkout_created';
+    const catalog = products();
+    for (const [key, item] of Object.entries(catalog)) {
+      item.hostedUrl = 'https://pay.sumit.co.il/fixture/' + key;
+    }
+    const input = {
+      checkoutId,
+      now: OCCURRED_AT,
+      env: sumitEnv({
+        SUMIT_ENV: 'production',
+        CONVEX_CLOUD_URL: 'https://aware-llama-850.convex.cloud',
+        SUMIT_WEB_ORIGIN: 'https://business.stampaix.com',
+        SUMIT_PRODUCTS_JSON: JSON.stringify(catalog),
+      }),
+      payment: payment({ externalIdentifier: checkoutId }),
+      recurringItems: [recurringItem()],
+    };
+    return { ctx, input, intent };
+  }
+
+  test('processes once per period and rejects an extra transaction', async () => {
+    const { ctx, input } = await setup();
+    const apply = () => stageProductionSumitPayment(ctx, input);
+    expect(await apply()).toMatchObject({ ok: true, duplicate: false });
+    expect(await apply()).toMatchObject({ ok: true, duplicate: true });
+    const account = ctx.rows('businessBillingAccounts')[0];
+    expect(account.providerEnvironment).toBe('production');
+    input.payment.paymentId = '41002';
+    await expect(apply()).rejects.toThrow('SUMIT_PERIOD_ALREADY_PAID');
+    input.now = input.payment.occurredAt = account.currentPeriodEndAt;
+    expect(await apply()).toMatchObject({ ok: true, eventKind: 'renewal' });
+    expect(await apply()).toMatchObject({ ok: true, duplicate: true });
+    expect(ctx.rows('sumitProviderEvents')).toHaveLength(2);
+  });
+
+  test.each([
+    ['wrong amount', ({ input }) => { input.payment.amount = 1; }],
+    ['wrong currency', ({ input }) => { input.payment.currency = 'USD'; }],
+    ['wrong product', ({ input }) => { input.recurringItems[0].providerProductId = 'other'; }],
+    ['wrong cadence', ({ input }) => { input.recurringItems[0].durationMonths = 12; }],
+    ['inactive', ({ input }) => { input.recurringItems[0].status = 'Cancelled'; }],
+    ['wrong checkout', ({ input }) => { input.payment.externalIdentifier = CHECKOUT_ID; }],
+    ['wrong tenant', ({ intent }) => { intent.businessId = OTHER_ID; }],
+    ['wrong owner', ({ intent }) => { intent.ownerUserId = OTHER_ID; }],
+    ['wrong plan', ({ intent }) => { intent.plan = 'premium'; }],
+    ['invalid payment', ({ input }) => { input.payment.validPayment = false; }],
+    ['test environment', ({ input }) => { input.env.SUMIT_ENV = 'test'; }],
+    ['wrong deployment', ({ input }) => { input.env.CONVEX_CLOUD_URL = 'https://example.invalid'; }],
+  ])('rejects %s before any write', async (_name, change) => {
+    const state = await setup();
+    change(state);
+    const { ctx, input } = state;
+    await expect(stageProductionSumitPayment(ctx, input)).rejects.toThrow();
+    expect(ctx.rows('sumitProviderEvents')).toHaveLength(0);
+    expect(ctx.rows('businessBillingAccounts')).toHaveLength(0);
+    expect(ctx.rows('businesses')[0].subscriptionStatus).toBe('inactive');
+  });
 });

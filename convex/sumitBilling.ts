@@ -27,6 +27,7 @@ import type {
   BusinessPlan,
 } from './lib/billing/productionContract';
 import {
+  getCanonicalSubscriptionPrice,
   isBillingPeriod,
   isBusinessPlan,
   isLogicalSubscriptionProductId,
@@ -315,30 +316,125 @@ function assertTestAccount(account: any) {
 }
 
 
+type SumitRecordInput = {
+  checkoutId: string;
+  paymentId: string;
+  customerId: string;
+  validPayment: boolean;
+  amount: number;
+  currency: string;
+  occurredAt: number;
+  recurringId?: string | null;
+  providerProductId: string;
+  providerEnvironment: 'test' | 'production';
+  documentId?: string | null;
+  documentNumber?: string | null;
+  documentType?: string | null;
+  documentUrl?: string | null;
+  now?: number;
+};
+
 export async function applyVerifiedSUMITPaymentRecord(
   ctx: any,
-  args: {
-    checkoutId: string;
-    paymentId: string;
-    customerId: string;
-    validPayment: boolean;
-    amount: number;
-    currency: string;
-    occurredAt: number;
-    recurringId?: string | null;
-    providerProductId: string;
-    providerEnvironment: 'test';
-    documentId?: string | null;
-    documentNumber?: string | null;
-    documentType?: string | null;
-    documentUrl?: string | null;
-    now?: number;
-  }
+  args: SumitRecordInput & { providerEnvironment: 'test' }
 ) {
-  const now = args.now ?? Date.now();
-  if (args.providerEnvironment !== 'test') {
+  if (args.providerEnvironment !== 'test' || args.checkoutId.startsWith('su_live_')) {
     throw new Error('SUMIT_ENVIRONMENT_MISMATCH');
   }
+  return persistSumitPayment(ctx, args);
+}
+
+// Unregistered: no client action, webhook or scheduler can invoke this path.
+// Only a trusted server transport may supply normalized provider evidence.
+export async function stageProductionSumitPayment(
+  ctx: any,
+  input: {
+    env: Record<string, string | undefined>;
+    checkoutId: string;
+    payment: NormalizedSumitPayment;
+    recurringItems: NormalizedSumitRecurringItem[];
+    now: number;
+  }
+) {
+  const { env, payment, checkoutId, now } = input;
+  if (
+    env.CONVEX_CLOUD_URL !== 'https://aware-llama-850.convex.cloud' ||
+    !inspectSumitProductionReadiness(env).configurationReady ||
+    !checkoutId.startsWith('su_live_')
+  ) {
+    throw new Error('SUMIT_PRODUCTION_NOT_ENABLED');
+  }
+  const intent = await getCheckoutIntent(ctx, checkoutId);
+  if (
+    !intent ||
+    !isBusinessPlan(intent.plan) ||
+    !isBillingPeriod(intent.billingPeriod) ||
+    !isLogicalSubscriptionProductId(intent.logicalProductId) ||
+    intent.logicalProductId !== `${intent.plan}_${intent.billingPeriod}` ||
+    intent.currency !== 'ILS' ||
+    intent.amount !== getCanonicalSubscriptionPrice(intent.plan, intent.billingPeriod).amount
+  ) {
+    throw new Error('SUMIT_INVALID_PRODUCTION_INTENT');
+  }
+  const business = await ctx.db.get(intent.businessId);
+  if (
+    !business?.isActive ||
+    business.ownerUserId !== intent.ownerUserId ||
+    isBusinessPermanentDeletionInProgress(business)
+  ) throw new Error('SUMIT_OWNER_MISMATCH');
+  const account = await getBillingAccountForBusiness(ctx, intent.businessId);
+  const renewal = intent.status === 'verified';
+  if (
+    (account?.providerEnvironment != null && account.providerEnvironment !== 'production') ||
+    (account?.provider === 'sumit' && account.providerEnvironment !== 'production') ||
+    (renewal && (!intent.sumitCustomerId || !intent.sumitRecurringId ||
+      account?.provider !== 'sumit' ||
+      account.providerSubscriptionIdentifier !== intent.sumitRecurringId ||
+      account.plan !== intent.plan || account.billingPeriod !== intent.billingPeriod)) ||
+    (!renewal && (intent.status !== 'hosted_checkout_created' ||
+      account?.hasProviderEvidence || payment.occurredAt > intent.expiresAt))
+  ) throw new Error('SUMIT_ENVIRONMENT_MISMATCH');
+  const product = configuredProduct(resolveSumitConfig(env), intent.logicalProductId);
+  if (
+    !product || !payment.validPayment || !payment.paymentId?.trim() ||
+    !payment.customerId?.trim() || payment.recurringIds.length !== 1 ||
+    payment.amount !== intent.amount || !Number.isSafeInteger(payment.occurredAt) ||
+    payment.occurredAt < intent.createdAt || payment.occurredAt > now ||
+    (!renewal && payment.externalIdentifier !== checkoutId) ||
+    (payment.externalIdentifier && payment.externalIdentifier !== checkoutId)
+  ) throw new Error('SUMIT_INVALID_PRODUCTION_PAYMENT');
+  const verified = verifySumitPaymentEvidence({
+    payment,
+    intent,
+    expectedProductId: product.productId,
+    recurringItems: input.recurringItems,
+  });
+  if (!verified.ok) throw new Error(verified.code);
+  const existing = await findProviderEvent(ctx, sumitPaymentEventId(payment.paymentId, true));
+  if (existing) {
+    if (existing.businessId !== intent.businessId || existing.checkoutId !== checkoutId ||
+        existing.sumitCustomerId !== payment.customerId ||
+        existing.sumitRecurringId !== verified.evidence.recurringId ||
+        existing.amount !== payment.amount || existing.status !== 'processed') {
+      throw new Error('SUMIT_PAYMENT_CONFLICT');
+    }
+    return { ok: true, duplicate: true, eventId: existing.externalEventId };
+  }
+  if (renewal && (!account?.currentPeriodEndAt ||
+      payment.occurredAt < account.currentPeriodEndAt)) {
+    throw new Error('SUMIT_PERIOD_ALREADY_PAID');
+  }
+  return persistSumitPayment(ctx, {
+    checkoutId, now, providerEnvironment: 'production',
+    paymentId: payment.paymentId, customerId: payment.customerId,
+    validPayment: true, amount: payment.amount, currency: payment.currency,
+    occurredAt: payment.occurredAt, recurringId: verified.evidence.recurringId,
+    providerProductId: product.productId, documentId: payment.documentId,
+  });
+}
+
+async function persistSumitPayment(ctx: any, args: SumitRecordInput) {
+  const now = args.now ?? Date.now();
   const externalEventId = sumitPaymentEventId(
     args.paymentId,
     args.validPayment
@@ -408,7 +504,9 @@ export async function applyVerifiedSUMITPaymentRecord(
     };
   }
 
-  assertTestAccount(await getBillingAccountForBusiness(ctx, intent.businessId));
+  if (args.providerEnvironment === 'test') {
+    assertTestAccount(await getBillingAccountForBusiness(ctx, intent.businessId));
+  }
   await ensureBusinessBillingAccount(ctx, {
     businessId: intent.businessId,
     ownerUserId: intent.ownerUserId,
