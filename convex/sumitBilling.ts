@@ -211,6 +211,7 @@ export async function createSUMITCheckoutRecord(
   await assertBusinessActivationAccepted(ctx, args.actorUserId, business._id);
   const now = args.now ?? Date.now();
   const billingAccount = await getBillingAccountForBusiness(ctx, business._id);
+  assertTestAccount(billingAccount);
   if (
     billingAccount &&
     hasOperationalAccessFromStatus({
@@ -302,6 +303,18 @@ async function recordIgnoredSumitPayment(
   );
 }
 
+// Only TEST is supported until production payment evidence is approved.
+// Never reclassify a different or unclassified SUMIT subscription on replay.
+function assertTestAccount(account: any) {
+  if (
+    (account?.provider === 'sumit' && account.providerEnvironment !== 'test') ||
+    account?.providerEnvironment === 'production'
+  ) {
+    throw new Error('SUMIT_ENVIRONMENT_MISMATCH');
+  }
+}
+
+
 export async function applyVerifiedSUMITPaymentRecord(
   ctx: any,
   args: {
@@ -323,12 +336,18 @@ export async function applyVerifiedSUMITPaymentRecord(
   }
 ) {
   const now = args.now ?? Date.now();
+  if (args.providerEnvironment !== 'test') {
+    throw new Error('SUMIT_ENVIRONMENT_MISMATCH');
+  }
   const externalEventId = sumitPaymentEventId(
     args.paymentId,
     args.validPayment
   );
   const existing = await findProviderEvent(ctx, externalEventId);
   if (existing) {
+    assertTestAccount(
+      await getBillingAccountForBusiness(ctx, existing.businessId)
+    );
     // Only complete missing receipt fields. Never replay the subscription event.
     if (
       args.validPayment &&
@@ -389,6 +408,7 @@ export async function applyVerifiedSUMITPaymentRecord(
     };
   }
 
+  assertTestAccount(await getBillingAccountForBusiness(ctx, intent.businessId));
   await ensureBusinessBillingAccount(ctx, {
     businessId: intent.businessId,
     ownerUserId: intent.ownerUserId,
@@ -540,6 +560,7 @@ export async function applySUMITCancellationRecord(
     ctx,
     args.businessId
   );
+  assertTestAccount(billingAccount);
   const plan = asPlan(billingAccount?.plan);
   const billingPeriod = asPeriod(billingAccount?.billingPeriod);
   const recurringId =
@@ -633,6 +654,8 @@ export async function applyVerifiedSUMITRefundRecord(
   }
 ) {
   const now = args.now ?? Date.now();
+  const account = await getBillingAccountForBusiness(ctx, args.businessId);
+  assertTestAccount(account);
   const payments = await ctx.db
     .query('sumitProviderEvents')
     .withIndex('by_sumitPaymentId', (q: any) =>
@@ -667,7 +690,6 @@ export async function applyVerifiedSUMITRefundRecord(
       eventId: verification.externalEventId,
     };
   }
-  const account = await getBillingAccountForBusiness(ctx, args.businessId);
   const plan = asPlan(account?.plan);
   const billingPeriod = asPeriod(account?.billingPeriod);
   const recurringId =
@@ -894,6 +916,7 @@ async function buildSUMITSubscriptionContext(
   businessId: Id<'businesses'>
 ) {
   const account = await getBillingAccountForBusiness(ctx, businessId);
+  assertTestAccount(account);
   const plan = asPlan(account?.plan);
   const billingPeriod = asPeriod(account?.billingPeriod);
   const intent = await resolveSUMITSubscriptionCheckout(ctx, {
@@ -1019,7 +1042,7 @@ export async function verifyAndApplyPayment(
     documentTransport?: SumitTransport;
   }
 ) {
-  if (!args.config.liveApiEnabled) {
+  if (!args.config.liveApiEnabled || args.config.environment !== 'test') {
     return {
       ok: false as const,
       code: sumitConfigErrorCode(args.config),
@@ -1071,7 +1094,7 @@ export async function verifyAndApplyPayment(
       occurredAt: verified.evidence.occurredAt,
       recurringId: verified.evidence.recurringId,
       providerProductId: verified.evidence.providerProductId,
-      providerEnvironment: 'test',
+      providerEnvironment: args.config.environment,
       documentId: document?.documentId ?? verified.evidence.documentId,
       documentNumber: document?.documentNumber ?? null,
       documentType: document?.documentType ?? null,
@@ -1191,6 +1214,9 @@ export const getPendingSUMITCheckoutForRecovery = internalQuery({
     ) {
       return null;
     }
+    assertTestAccount(
+      await getBillingAccountForBusiness(ctx, intent.businessId)
+    );
     return toSUMITCheckoutContext(intent);
   },
 });

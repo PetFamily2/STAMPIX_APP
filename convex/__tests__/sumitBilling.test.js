@@ -1655,3 +1655,49 @@ describe('SUMIT compatibility guarantees', () => {
     expect(source).toContain('internalAction({');
   });
 });
+
+describe('SUMIT environment boundary', () => {
+  test('a production label cannot be applied by the TEST writer', async () => {
+    const ctx = createMockCtx({ businesses: [business()] });
+    await seedCheckout(ctx);
+    await expect(
+      applyVerifiedSUMITPaymentRecord(
+        ctx,
+        verifiedPaymentArgs({ providerEnvironment: 'production' })
+      )
+    ).rejects.toThrow('SUMIT_ENVIRONMENT_MISMATCH');
+    expect(ctx.rows('sumitProviderEvents')).toHaveLength(0);
+    expect(ctx.rows('businesses')[0].subscriptionStatus).toBe('inactive');
+  });
+
+  test.each(['production', undefined])(
+    'protects a subscription with environment %s from TEST writes',
+    async (providerEnvironment) => {
+      const ctx = createMockCtx({ businesses: [business()] });
+      await seedCheckout(ctx);
+      await applyVerifiedSUMITPaymentRecord(ctx, verifiedPaymentArgs());
+      ctx.rows('businessBillingAccounts')[0].providerEnvironment = providerEnvironment;
+      const snapshot = () =>
+        JSON.stringify(
+          ['businesses', 'businessBillingAccounts', 'sumitProviderEvents',
+            'sumitCheckoutIntents'].map((table) => ctx.rows(table))
+        );
+      const before = snapshot();
+      for (const paymentId of [PAYMENT_ID, 'new-payment']) {
+        await expect(
+          applyVerifiedSUMITPaymentRecord(ctx, verifiedPaymentArgs({ paymentId }))
+        ).rejects.toThrow('SUMIT_ENVIRONMENT_MISMATCH');
+      }
+      await expect(
+        applySUMITCancellationRecord(ctx, { businessId: BUSINESS_ID })
+      ).rejects.toThrow('SUMIT_ENVIRONMENT_MISMATCH');
+      await expect(
+        applyVerifiedSUMITRefundRecord(ctx, {
+          businessId: BUSINESS_ID,
+          originalPaymentId: PAYMENT_ID,
+        })
+      ).rejects.toThrow('SUMIT_ENVIRONMENT_MISMATCH');
+      expect(snapshot()).toBe(before);
+    }
+  );
+});
