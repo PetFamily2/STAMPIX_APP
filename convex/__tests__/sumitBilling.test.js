@@ -190,6 +190,7 @@ function billingAccount(overrides = {}) {
     status: 'active',
     billingPeriod: 'monthly',
     provider: 'sumit',
+    providerEnvironment: 'test',
     providerSubscriptionIdentifier: RECURRING_ID,
     currentPeriodStartAt: OCCURRED_AT,
     currentPeriodEndAt: Date.parse('2026-02-15T10:00:00Z'),
@@ -1657,6 +1658,21 @@ describe('SUMIT compatibility guarantees', () => {
 });
 
 describe('SUMIT environment boundary', () => {
+  test('expired unclassified SUMIT accounts require review before checkout', async () => {
+    const ctx = createMockCtx({
+      businesses: [business()],
+      businessBillingAccounts: [
+        billingAccount({
+          providerEnvironment: undefined,
+          status: 'canceled',
+          currentPeriodEndAt: OCCURRED_AT - 1,
+        }),
+      ],
+    });
+    await expect(seedCheckout(ctx)).rejects.toThrow('SUMIT_ENVIRONMENT_MISMATCH');
+    expect(ctx.rows('sumitCheckoutIntents')).toHaveLength(0);
+  });
+
   test('a production label cannot be applied by the TEST writer', async () => {
     const ctx = createMockCtx({ businesses: [business()] });
     await seedCheckout(ctx);

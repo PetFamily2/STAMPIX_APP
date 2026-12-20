@@ -211,7 +211,6 @@ export async function createSUMITCheckoutRecord(
   await assertBusinessActivationAccepted(ctx, args.actorUserId, business._id);
   const now = args.now ?? Date.now();
   const billingAccount = await getBillingAccountForBusiness(ctx, business._id);
-  assertTestAccount(billingAccount);
   if (
     billingAccount &&
     hasOperationalAccessFromStatus({
@@ -225,6 +224,7 @@ export async function createSUMITCheckoutRecord(
   ) {
     throw new Error('SUMIT_ACTIVE_SUBSCRIPTION_EXISTS');
   }
+  assertTestAccount(billingAccount);
   const draft = buildSumitCheckoutDraft({
     checkoutId: args.checkoutId ?? `su_${generateOpaqueToken(24)}`,
     businessId: business._id,
