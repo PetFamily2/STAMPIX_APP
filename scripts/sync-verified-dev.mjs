@@ -14,13 +14,46 @@ try {
   result.stage='require_dev_key';
   if(!/^dev:utmost-fennec-280\|[^\s|]+$/.test(key??''))throw Error();
   const assertCurrent=async()=>{
-    const response=await fetch('https://api.github.com/repos/PetFamily2/STAMPIX_APP/pulls/26',{
-      headers:{Authorization:'Bearer '+env.GH_TOKEN},redirect:'error',signal:AbortSignal.timeout(15000)
-    });
-    if(!response.ok)throw Error();
-    const pr=await response.json();
-    if(pr.state!=='open'||pr.head.sha!==result.revision||pr.head.repo.full_name!==env.GITHUB_REPOSITORY||
-        'refs/heads/'+pr.head.ref!==env.GITHUB_REF||pr.base.ref!=='fix/dev-prod-parity-20261211')throw Error();
+    const headers={Authorization:'Bearer '+env.GH_TOKEN,Accept:'application/vnd.github+json',
+      'User-Agent':'StampAix-DEV-sync','X-GitHub-Api-Version':'2022-11-28'};
+    const reject=reason=>{result.prFailure=reason;throw Error();};
+    if(!env.GH_TOKEN)reject('missing_token');
+    const query=`query {
+      repository(owner:"PetFamily2", name:"STAMPIX_APP") {
+        pullRequest(number:26) {
+          state headRefOid headRefName baseRefName headRepository { nameWithOwner }
+        }
+      }
+    }`;
+    for(const api of ['rest','graphql']){
+      const rest=api==='rest';
+      let response;
+      try {
+        response=await fetch('https://api.github.com/'+(rest?'repos/PetFamily2/STAMPIX_APP/pulls/26':'graphql'),{
+          headers,redirect:'error',signal:AbortSignal.timeout(15000),
+          ...(rest?{}:{method:'POST',body:JSON.stringify({query})})
+        });
+      } catch {
+        if(rest){result.restFailure='transport';continue;}
+        reject('graphql_transport');
+      }
+      if(rest && [500,502,503,504].includes(response.status)){
+        result.restFailure=response.status;
+        continue;
+      }
+      if(!response.ok)reject(api+'_'+response.status);
+      const body=await response.json().catch(()=>reject(api+'_invalid_json'));
+      if(!rest && body?.errors)reject('graphql_errors');
+      const pr=rest?body:body?.data?.repository?.pullRequest;
+      if(pr?.state!==(rest?'open':'OPEN'))reject('state');
+      if((rest?pr.head?.sha:pr.headRefOid)!==result.revision)reject('revision');
+      if((rest?pr.head?.repo?.full_name:pr.headRepository?.nameWithOwner)!==env.GITHUB_REPOSITORY)reject('repository');
+      if('refs/heads/'+(rest?pr.head?.ref:pr.headRefName)!==env.GITHUB_REF)reject('branch');
+      if((rest?pr.base?.ref:pr.baseRefName)!=='fix/dev-prod-parity-20261211')reject('base');
+      result.prVerifiedBy=api;
+      return;
+    }
+    reject('unavailable');
   };
   result.stage='current_head';
   await assertCurrent();
