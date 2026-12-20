@@ -129,7 +129,9 @@ function createMockCtx(initial = {}) {
         const buildResult = (filters = [], direction = 'asc') => {
           const filtered = rows(tableName)
             .filter((row) =>
-              filters.every(([field, value]) => row[field] === value)
+              filters.every(([field, value, op]) =>
+                op === 'gt' ? row[field] > value : row[field] === value
+              )
             )
             .sort((left, right) => {
               const difference = (left.createdAt ?? 0) - (right.createdAt ?? 0);
@@ -146,6 +148,10 @@ function createMockCtx(initial = {}) {
           withIndex: (_indexName, buildIndex) => {
             const filters = [];
             const q = {
+              gt(field, value) {
+                filters.push([field, value, 'gt']);
+                return q;
+              },
               eq(field, value) {
                 filters.push([field, value]);
                 return q;

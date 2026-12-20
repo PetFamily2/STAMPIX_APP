@@ -203,8 +203,10 @@ export async function completeSumitReceiptFromDetail(args: {
       detail.occurredAt !== payment.occurredAt ||
       detail.amount !== payment.amount ||
       detail.currency !== payment.currency
-    ) return { payment, result: 'detail_mismatch' };
-    if (!detail.documentId) return { payment, result: 'detail_missing_document' };
+    )
+      return { payment, result: 'detail_mismatch' };
+    if (!detail.documentId)
+      return { payment, result: 'detail_missing_document' };
     return {
       payment: { ...payment, documentId: detail.documentId },
       result: 'detail_matched',
@@ -352,6 +354,19 @@ export function compareSumitRecurringSnapshot(args: {
   if (!args.recurringId) {
     discrepancies.push('missing_provider_subscription');
     return { discrepancies, observations, snapshot: null };
+  }
+  // Customer-level signal only. Another business may share the payer.
+  const activeIds = new Set(
+    args.items
+      .filter(
+        (item) =>
+          item.status === 'Active' &&
+          item.providerProductId === args.expectedProductId
+      )
+      .map((item) => item.recurringId)
+  );
+  if (activeIds.size > 1) {
+    discrepancies.push('multiple_active_recurring_same_product');
   }
   const matches = args.items.filter(
     (item) => item.recurringId === args.recurringId

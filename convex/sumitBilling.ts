@@ -36,6 +36,7 @@ import {
   assertSumitCheckoutCanHost,
   buildSumitCheckoutDraft,
   buildSumitHostedCheckoutUrl,
+  SUMIT_CHECKOUT_TTL_MS,
   sumitAmountsMatch,
   toSumitHostedCheckoutClientResult,
 } from './lib/billing/sumit/checkout';
@@ -241,6 +242,24 @@ export async function createSUMITCheckoutRecord(
   const existing = await getCheckoutIntent(ctx, draft.checkoutId);
   if (existing) {
     throw new Error('SUMIT_CHECKOUT_ID_CONFLICT');
+  }
+  // Read and insert in the same mutation so competing tabs cannot both win.
+  const recent = await ctx.db
+    .query('sumitCheckoutIntents')
+    .withIndex('by_businessId_createdAt', (q: any) =>
+      q
+        .eq('businessId', business._id)
+        .gt('createdAt', now - SUMIT_CHECKOUT_TTL_MS)
+    )
+    .collect();
+  if (
+    recent.some(
+      (row: any) =>
+        row.expiresAt > now &&
+        (row.status === 'pending' || row.status === 'hosted_checkout_created')
+    )
+  ) {
+    throw new Error('SUMIT_CHECKOUT_PAYMENT_PENDING');
   }
   await ensureBusinessBillingAccount(ctx, {
     businessId: business._id,
