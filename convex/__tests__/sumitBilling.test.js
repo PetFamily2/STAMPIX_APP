@@ -17,6 +17,7 @@ import {
   SUMIT_SERVER_ENV_NAMES,
 } from '../lib/billing/sumit/config';
 import {
+  classifySumitSweepResult,
   compareSumitRecurringSnapshot,
   completeSumitCheckoutPaymentEvidence,
   completeSumitReceiptFromDetail,
@@ -962,6 +963,21 @@ describe('SUMIT server-to-server verification', () => {
     expect(compare({})).toContain('multiple_active_recurring_same_product');
     expect(compare({ status: 'Cancelled' })).toEqual([]);
     expect(compare({ providerProductId: 'other' })).toEqual([]);
+  });
+
+  test('scheduled reconciliation retains duplicate warnings until resolved', () => {
+    const discrepancies = ['multiple_active_recurring_same_product'];
+    expect(classifySumitSweepResult({ ok: true, discrepancies })).toEqual({
+      ok: false,
+      code: 'SUMIT_MULTIPLE_ACTIVE_RECURRING_SAME_PRODUCT',
+    });
+    expect(classifySumitSweepResult({ ok: true, discrepancies: [] })).toEqual({
+      ok: true,
+      code: null,
+    });
+    expect(
+      classifySumitSweepResult({ ok: false, code: 'API_ERROR', discrepancies })
+    ).toEqual({ ok: false, code: 'API_ERROR' });
   });
 
   test('payment listing follows bounded StartIndex pagination', async () => {

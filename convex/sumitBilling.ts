@@ -54,6 +54,7 @@ import {
 import { inspectSumitProductionReadiness } from './lib/billing/sumit/productionPreflight';
 import {
   buildSumitCancelRecurringBody,
+  classifySumitSweepResult,
   compareSumitRecurringSnapshot,
   completeSumitCheckoutPaymentEvidence,
   completeSumitReceiptFromDetail,
@@ -1786,8 +1787,9 @@ export const reconcileSUMITBillingSweepInternal = internalAction({
           { businessId: candidate.businessId }
         );
         const result = await reconcileSUMITBillingServer(ctx, { context });
-        ok = result.ok === true;
-        code = ok ? null : String(result.code ?? 'SUMIT_RECONCILIATION_FAILED');
+        const outcome = classifySumitSweepResult(result);
+        ok = outcome.ok;
+        code = outcome.code;
         results.push({
           businessId: candidate.businessId,
           ok,

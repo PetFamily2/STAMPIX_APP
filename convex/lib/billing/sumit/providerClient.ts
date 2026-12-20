@@ -338,6 +338,23 @@ export type SumitRecurringComparison = {
   snapshot: NormalizedSumitRecurringItem | null;
 };
 
+export function classifySumitSweepResult(result: {
+  ok: boolean;
+  code?: string;
+  discrepancies?: string[];
+}) {
+  if (result.ok !== true) {
+    return {
+      ok: false,
+      code: result.code ?? 'SUMIT_RECONCILIATION_FAILED',
+    };
+  }
+  if (result.discrepancies?.includes('multiple_active_recurring_same_product')) {
+    return { ok: false, code: 'SUMIT_MULTIPLE_ACTIVE_RECURRING_SAME_PRODUCT' };
+  }
+  return { ok: true, code: null };
+}
+
 export function compareSumitRecurringSnapshot(args: {
   provider: string | null;
   recurringId: string | null;
