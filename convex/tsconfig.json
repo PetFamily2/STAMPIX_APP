@@ -21,5 +21,6 @@
     "noEmit": true
   },
   "include": ["./**/*"],
-  "exclude": ["./_generated"]
+  /* Bun runs the test fixtures, including imports of vendor implementation sources. */
+  "exclude": ["./_generated", "./__tests__"]
 }

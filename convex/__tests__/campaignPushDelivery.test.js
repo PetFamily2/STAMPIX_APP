@@ -74,6 +74,14 @@ class FakeQuery {
       },
     };
     builder(q);
+    if (this.tableName === 'messageLog' && this.db.messagesFor) {
+      const recipient = conditions.find(
+        (c) => c.field === 'toUserId' && c.op === 'eq'
+      );
+      if (recipient) {
+        this.candidates = () => this.db.messagesFor(recipient.value);
+      }
+    }
     this.predicates.push((doc) =>
       conditions.every(({ field, value, op }) => {
         const actual = field.split('.').reduce((obj, key) => obj?.[key], doc);
@@ -125,9 +133,10 @@ class FakeQuery {
   }
 
   docs() {
-    return this.db
-      .rows(this.tableName)
-      .filter((doc) => this.predicates.every((predicate) => predicate(doc)));
+    const rows = this.candidates?.() ?? this.db.rows(this.tableName);
+    return rows.filter((doc) =>
+      this.predicates.every((predicate) => predicate(doc))
+    );
   }
 
   async first() {
@@ -948,6 +957,23 @@ test('large scheduled campaign processes 10,001 memberships with bounded pages a
   }
   const ctx = buildCtx(tables),
     query = ctx.db.query.bind(ctx.db);
+  // This fixture has a fixed audience and an append-only log. Model indexed
+  // reads without scanning 10,001 users and all prior messages per recipient.
+  const users = new Map(tables.users.map((user) => [user._id, user]));
+  const get = ctx.db.get.bind(ctx.db);
+  ctx.db.get = async (id) => users.get(id) ?? get(id);
+  const byRecipient = new Map();
+  let indexed = 0;
+  ctx.db.messagesFor = (id) => {
+    const log = ctx.db.rows('messageLog');
+    while (indexed < log.length) {
+      const entry = log[indexed++];
+      const rows = byRecipient.get(entry.toUserId) ?? [];
+      rows.push(entry);
+      byRecipient.set(entry.toUserId, rows);
+    }
+    return byRecipient.get(id) ?? [];
+  };
   ctx.db.query = (table) => {
     const q = query(table);
     if (table === 'memberships')
