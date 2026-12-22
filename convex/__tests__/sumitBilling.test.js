@@ -17,8 +17,10 @@ import {
   SUMIT_SERVER_ENV_NAMES,
 } from '../lib/billing/sumit/config';
 import {
+  classifySumitSweepResult,
   compareSumitRecurringSnapshot,
   completeSumitCheckoutPaymentEvidence,
+  completeSumitReceiptFromDetail,
   fetchSumitPayment,
   fetchSumitPayments,
   fetchSumitRecurringItems,
@@ -45,6 +47,7 @@ import {
   reconcileSUMITBillingInternal,
   refundSUMITPayment,
   resolveSUMITSubscriptionCheckout,
+  stageProductionSumitPayment,
   verifyAndApplyPayment,
 } from '../sumitBilling';
 
@@ -127,7 +130,9 @@ function createMockCtx(initial = {}) {
         const buildResult = (filters = [], direction = 'asc') => {
           const filtered = rows(tableName)
             .filter((row) =>
-              filters.every(([field, value]) => row[field] === value)
+              filters.every(([field, value, op]) =>
+                op === 'gt' ? row[field] > value : row[field] === value
+              )
             )
             .sort((left, right) => {
               const difference = (left.createdAt ?? 0) - (right.createdAt ?? 0);
@@ -144,6 +149,10 @@ function createMockCtx(initial = {}) {
           withIndex: (_indexName, buildIndex) => {
             const filters = [];
             const q = {
+              gt(field, value) {
+                filters.push([field, value, 'gt']);
+                return q;
+              },
               eq(field, value) {
                 filters.push([field, value]);
                 return q;
@@ -189,6 +198,7 @@ function billingAccount(overrides = {}) {
     status: 'active',
     billingPeriod: 'monthly',
     provider: 'sumit',
+    providerEnvironment: 'test',
     providerSubscriptionIdentifier: RECURRING_ID,
     currentPeriodStartAt: OCCURRED_AT,
     currentPeriodEndAt: Date.parse('2026-02-15T10:00:00Z'),
@@ -482,7 +492,7 @@ describe('SUMIT server authority and hosted checkout', () => {
     const config = sumitEnv(overrides);
     const ctx = createMockCtx({
       businesses: [business()],
-      users: [{ _id: OWNER_ID }],
+      users: [{ _id: OWNER_ID, isActive: true }],
       businessStaff: [
         {
           _id: 'staff_sumit_owner',
@@ -490,6 +500,7 @@ describe('SUMIT server authority and hosted checkout', () => {
           userId: OWNER_ID,
           staffRole: 'owner',
           status: 'active',
+          isActive: true,
         },
       ],
     });
@@ -741,6 +752,28 @@ describe('SUMIT server authority and hosted checkout', () => {
 });
 
 describe('SUMIT server-to-server verification', () => {
+  test('only identical payment details can recover a missing receipt', async () => {
+    const config = resolveSumitConfig(sumitEnv());
+    const listed = payment({ documentId: null });
+    const lookup = (overrides) => completeSumitReceiptFromDetail({
+      config,
+      payment: listed,
+      transport: async () => ({
+        status: 200,
+        text: JSON.stringify(paymentResponse(overrides)),
+      }),
+    });
+    expect((await lookup({})).payment.documentId).toBe(DOCUMENT_ID);
+    for (const overrides of [
+      { customerId: '51002' }, { amount: 1234 }, { validPayment: false },
+      { externalIdentifier: 'different' }, { paymentId: '123456' },
+      { occurredAt: OCCURRED_AT + 5000 },
+    ]) {
+      expect((await lookup(overrides)).payment.documentId).toBeNull();
+    }
+    expect(listed.documentId).toBeNull();
+  });
+
   test('official payment and recurring response shapes verify together', async () => {
     const config = resolveSumitConfig(sumitEnv());
     const transport = async (url) => ({
@@ -897,6 +930,56 @@ describe('SUMIT server-to-server verification', () => {
     }
   });
 
+  test.each([
+    'pending',
+    'hosted_checkout_created',
+  ])('blocks a second tab during %s and allows retry at expiry', async (status) => {
+    const ctx = createMockCtx({ businesses: [business()] });
+    await seedCheckout(ctx);
+    const row = ctx.rows('sumitCheckoutIntents')[0];
+    await ctx.db.patch(row._id, { status });
+    const checkoutId = 'su_secondcheckout00001';
+    await expect(
+      seedCheckout(ctx, { checkoutId, now: row.expiresAt - 1 })
+    ).rejects.toThrow('SUMIT_CHECKOUT_PAYMENT_PENDING');
+    expect(ctx.rows('sumitCheckoutIntents')).toHaveLength(1);
+    await seedCheckout(ctx, { checkoutId, now: row.expiresAt });
+    expect(ctx.rows('sumitCheckoutIntents')).toHaveLength(2);
+  });
+
+  test('flags distinct active instructions for the same product only', () => {
+    const compare = (extra) =>
+      compareSumitRecurringSnapshot({
+        provider: 'sumit',
+        recurringId: RECURRING_ID,
+        plan: 'starter',
+        billingPeriod: 'monthly',
+        expectedProductId: PRODUCT_ID,
+        items: [
+          recurringItem(),
+          recurringItem({ recurringId: '61099', ...extra }),
+        ],
+      }).discrepancies;
+    expect(compare({})).toContain('multiple_active_recurring_same_product');
+    expect(compare({ status: 'Cancelled' })).toEqual([]);
+    expect(compare({ providerProductId: 'other' })).toEqual([]);
+  });
+
+  test('scheduled reconciliation retains duplicate warnings until resolved', () => {
+    const discrepancies = ['multiple_active_recurring_same_product'];
+    expect(classifySumitSweepResult({ ok: true, discrepancies })).toEqual({
+      ok: false,
+      code: 'SUMIT_MULTIPLE_ACTIVE_RECURRING_SAME_PRODUCT',
+    });
+    expect(classifySumitSweepResult({ ok: true, discrepancies: [] })).toEqual({
+      ok: true,
+      code: null,
+    });
+    expect(
+      classifySumitSweepResult({ ok: false, code: 'API_ERROR', discrepancies })
+    ).toEqual({ ok: false, code: 'API_ERROR' });
+  });
+
   test('payment listing follows bounded StartIndex pagination', async () => {
     const starts = [];
     const pages = [
@@ -954,7 +1037,7 @@ describe('SUMIT server-to-server verification', () => {
 
   test('hosted checkout uses the recurring ID from the exact provider payment and its billing dates', async () => {
     const config = resolveSumitConfig(sumitEnv());
-    const details = payment({ recurringIds: [] });
+    const details = payment({ recurringIds: [], documentId: null });
     const listed = paymentResponse().Data.Payment;
     const lookup = (entries) =>
       completeSumitCheckoutPaymentEvidence({
@@ -972,7 +1055,9 @@ describe('SUMIT server-to-server verification', () => {
       (await lookup([{ ...listed, CustomerID: 51002 }])).recurringIds
     ).toEqual([]);
     expect((await lookup([listed, listed])).recurringIds).toEqual([]);
+    expect((await lookup([listed, listed])).documentId).toBeNull();
     const corroborated = await lookup([listed]);
+    expect(corroborated.documentId).toBe(DOCUMENT_ID);
     expect(corroborated.recurringIds).toEqual([RECURRING_ID]);
     const response = recurringResponse({ durationMonths: 0 });
     const raw = response.Data.RecurringItems[0];
@@ -1198,6 +1283,24 @@ describe('SUMIT canonical application and lifecycle', () => {
       verifiedPaymentArgs()
     );
     expect(result).toEqual({ ok: false, code: 'SUMIT_OWNER_MISMATCH' });
+  });
+
+  test('late receipt enriches only the matching payment without replay', async () => {
+    const ctx = createMockCtx({ businesses: [business()] });
+    await seedCheckout(ctx);
+    const apply = (overrides) =>
+      applyVerifiedSUMITPaymentRecord(ctx, verifiedPaymentArgs(overrides));
+    await apply({ documentId: null, documentNumber: null, documentType: null, documentUrl: null });
+    const account = JSON.stringify(ctx.rows('businessBillingAccounts'));
+    const event = () => ctx.rows('sumitProviderEvents')[0];
+    await apply({ checkoutId: 'other' });
+    await apply({ customerId: 'other' });
+    expect(event().documentNumber).toBeUndefined();
+    expect(await apply({})).toMatchObject({ ok: true, duplicate: true });
+    await apply({ documentId: 'other', documentNumber: '99999' });
+    expect(event()).toMatchObject({ documentNumber: '10001', sumitDocumentId: DOCUMENT_ID });
+    expect(ctx.rows('sumitProviderEvents')).toHaveLength(1);
+    expect(JSON.stringify(ctx.rows('businessBillingAccounts'))).toBe(account);
   });
 
   test('verified success creates a canonical active event exactly once', async () => {
@@ -1609,5 +1712,178 @@ describe('SUMIT compatibility guarantees', () => {
     expect(source).toContain('reconcileSUMITBillingServer');
     expect(source).toContain('getSUMITServerReconciliationContext');
     expect(source).toContain('internalAction({');
+  });
+});
+
+describe('SUMIT environment boundary', () => {
+  test('expired unclassified SUMIT accounts require review before checkout', async () => {
+    const ctx = createMockCtx({
+      businesses: [business()],
+      businessBillingAccounts: [
+        billingAccount({
+          providerEnvironment: undefined,
+          status: 'canceled',
+          currentPeriodEndAt: OCCURRED_AT - 1,
+        }),
+      ],
+    });
+    await expect(seedCheckout(ctx)).rejects.toThrow('SUMIT_ENVIRONMENT_MISMATCH');
+    expect(ctx.rows('sumitCheckoutIntents')).toHaveLength(0);
+  });
+
+  test('a production label cannot be applied by the TEST writer', async () => {
+    const ctx = createMockCtx({ businesses: [business()] });
+    await seedCheckout(ctx);
+    await expect(
+      applyVerifiedSUMITPaymentRecord(
+        ctx,
+        verifiedPaymentArgs({ providerEnvironment: 'production' })
+      )
+    ).rejects.toThrow('SUMIT_ENVIRONMENT_MISMATCH');
+    expect(ctx.rows('sumitProviderEvents')).toHaveLength(0);
+    expect(ctx.rows('businesses')[0].subscriptionStatus).toBe('inactive');
+  });
+
+  test.each(['production', undefined])(
+    'protects a subscription with environment %s from TEST writes',
+    async (providerEnvironment) => {
+      const ctx = createMockCtx({ businesses: [business()] });
+      await seedCheckout(ctx);
+      await applyVerifiedSUMITPaymentRecord(ctx, verifiedPaymentArgs());
+      ctx.rows('businessBillingAccounts')[0].providerEnvironment = providerEnvironment;
+      const snapshot = () =>
+        JSON.stringify(
+          ['businesses', 'businessBillingAccounts', 'sumitProviderEvents',
+            'sumitCheckoutIntents'].map((table) => ctx.rows(table))
+        );
+      const before = snapshot();
+      for (const paymentId of [PAYMENT_ID, 'new-payment']) {
+        await expect(
+          applyVerifiedSUMITPaymentRecord(ctx, verifiedPaymentArgs({ paymentId }))
+        ).rejects.toThrow('SUMIT_ENVIRONMENT_MISMATCH');
+      }
+      await expect(
+        applySUMITCancellationRecord(ctx, { businessId: BUSINESS_ID })
+      ).rejects.toThrow('SUMIT_ENVIRONMENT_MISMATCH');
+      await expect(
+        applyVerifiedSUMITRefundRecord(ctx, {
+          businessId: BUSINESS_ID,
+          originalPaymentId: PAYMENT_ID,
+        })
+      ).rejects.toThrow('SUMIT_ENVIRONMENT_MISMATCH');
+      expect(snapshot()).toBe(before);
+    }
+  );
+});
+
+describe('offline production SUMIT settlement rehearsal', () => {
+  async function setup() {
+    const ctx = createMockCtx({ businesses: [business()] });
+    const checkoutId = 'su_live_rehearsal000001';
+    await seedHistoricalCheckoutIntent(ctx, { checkoutId });
+    const intent = ctx.rows('sumitCheckoutIntents')[0];
+    intent.status = 'hosted_checkout_created';
+    const catalog = products();
+    for (const [key, item] of Object.entries(catalog)) {
+      item.hostedUrl = 'https://pay.sumit.co.il/fixture/' + key;
+    }
+    const input = {
+      checkoutId,
+      now: OCCURRED_AT,
+      env: sumitEnv({
+        SUMIT_ENV: 'production',
+        CONVEX_CLOUD_URL: 'https://aware-llama-850.convex.cloud',
+        STAMPAIX_ENV: 'production',
+        SUMIT_VERIFIED_COMPANY_ID: '12345678',
+        SUMIT_APPROVED_COMPANY_ID: '12345678',
+        SUMIT_SETTLEMENT_MODE: 'enabled',
+        SUMIT_WEB_ORIGIN: 'https://business.stampaix.com',
+        SUMIT_PRODUCTS_JSON: JSON.stringify(catalog),
+      }),
+      payment: payment({ externalIdentifier: checkoutId }),
+      recurringItems: [recurringItem()],
+    };
+    return { ctx, input, intent };
+  }
+
+  test.each([
+    'SUMIT_ENV',
+    'SUMIT_COMPANY_ID',
+    'SUMIT_API_KEY',
+    'SUMIT_WEB_ORIGIN',
+    'SUMIT_PRODUCTS_JSON',
+    'CONVEX_CLOUD_URL',
+    'STAMPAIX_ENV',
+    'SUMIT_VERIFIED_COMPANY_ID',
+    'SUMIT_APPROVED_COMPANY_ID',
+    'SUMIT_SETTLEMENT_MODE',
+  ])('blocks before database access without %s', async (name) => {
+    const { input } = await setup();
+    delete input.env[name];
+    await expect(stageProductionSumitPayment({}, input)).rejects.toThrow(
+      'SUMIT_PRODUCTION_NOT_ENABLED'
+    );
+  });
+
+  test.each([
+    ['SUMIT_COMPANY_ID', '9999'],
+    ['SUMIT_APPROVED_COMPANY_ID', '9999'],
+    ['SUMIT_VERIFIED_COMPANY_ID', '9999'],
+    ['SUMIT_SETTLEMENT_MODE', 'true'],
+    ['CONVEX_DEPLOYMENT', 'dev:utmost-fennec-280'],
+  ])('rejects inconsistent %s', async (name, value) => {
+    const { input } = await setup();
+    input.env[name] = value;
+    await expect(stageProductionSumitPayment({}, input)).rejects.toThrow(
+      'SUMIT_PRODUCTION_NOT_ENABLED'
+    );
+  });
+
+  test('disabling settlement stops subsequent processing immediately', async () => {
+    const { ctx, input } = await setup();
+    await stageProductionSumitPayment(ctx, input);
+    input.env.SUMIT_SETTLEMENT_MODE = 'disabled';
+    await expect(stageProductionSumitPayment(ctx, input)).rejects.toThrow(
+      'SUMIT_PRODUCTION_NOT_ENABLED'
+    );
+    expect(ctx.rows('sumitProviderEvents')).toHaveLength(1);
+  });
+
+  test('processes once per period and rejects an extra transaction', async () => {
+    const { ctx, input } = await setup();
+    const apply = () => stageProductionSumitPayment(ctx, input);
+    expect(await apply()).toMatchObject({ ok: true, duplicate: false });
+    expect(await apply()).toMatchObject({ ok: true, duplicate: true });
+    const account = ctx.rows('businessBillingAccounts')[0];
+    expect(account.providerEnvironment).toBe('production');
+    input.payment.paymentId = '41002';
+    await expect(apply()).rejects.toThrow('SUMIT_PERIOD_ALREADY_PAID');
+    input.now = input.payment.occurredAt = account.currentPeriodEndAt;
+    expect(await apply()).toMatchObject({ ok: true, eventKind: 'renewal' });
+    expect(await apply()).toMatchObject({ ok: true, duplicate: true });
+    expect(ctx.rows('sumitProviderEvents')).toHaveLength(2);
+  });
+
+  test.each([
+    ['wrong amount', ({ input }) => { input.payment.amount = 1; }],
+    ['wrong currency', ({ input }) => { input.payment.currency = 'USD'; }],
+    ['wrong product', ({ input }) => { input.recurringItems[0].providerProductId = 'other'; }],
+    ['wrong cadence', ({ input }) => { input.recurringItems[0].durationMonths = 12; }],
+    ['inactive', ({ input }) => { input.recurringItems[0].status = 'Cancelled'; }],
+    ['wrong checkout', ({ input }) => { input.payment.externalIdentifier = CHECKOUT_ID; }],
+    ['wrong tenant', ({ intent }) => { intent.businessId = OTHER_ID; }],
+    ['wrong owner', ({ intent }) => { intent.ownerUserId = OTHER_ID; }],
+    ['wrong plan', ({ intent }) => { intent.plan = 'premium'; }],
+    ['invalid payment', ({ input }) => { input.payment.validPayment = false; }],
+    ['test environment', ({ input }) => { input.env.SUMIT_ENV = 'test'; }],
+    ['wrong deployment', ({ input }) => { input.env.CONVEX_CLOUD_URL = 'https://example.invalid'; }],
+  ])('rejects %s before any write', async (_name, change) => {
+    const state = await setup();
+    change(state);
+    const { ctx, input } = state;
+    await expect(stageProductionSumitPayment(ctx, input)).rejects.toThrow();
+    expect(ctx.rows('sumitProviderEvents')).toHaveLength(0);
+    expect(ctx.rows('businessBillingAccounts')).toHaveLength(0);
+    expect(ctx.rows('businesses')[0].subscriptionStatus).toBe('inactive');
   });
 });

@@ -1,0 +1,91 @@
+name: Sync verified Convex DEV functions
+on:
+  push:
+    branches: [integration/release-hardening-20261111]
+    paths:
+      - 'convex/**'
+      - 'convex.json'
+      - 'convex.config.ts'
+      - 'scripts/sync-verified-dev.mjs'
+      - '.github/workflows/convex-dev.yml'
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+jobs:
+  verified:
+    if: github.repository == 'PetFamily2/STAMPIX_APP' && github.actor == 'PetFamily2' && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    concurrency:
+      group: wait-for-dev-ci
+      cancel-in-progress: true
+    steps:
+      - name: Require successful Web verification of this exact PR revision
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const {data: pr} = await github.rest.pulls.get({...context.repo, pull_number: 26});
+            if (pr.state !== 'open' || pr.head.sha !== context.sha ||
+                pr.head.repo.full_name !== process.env.GITHUB_REPOSITORY ||
+                pr.base.ref !== 'fix/dev-prod-parity-20261211' ||
+                'refs/heads/' + pr.head.ref !== context.ref) throw Error('Unexpected PR source');
+            for (let i = 0; i < 112; i++) {
+              const {data} = await github.rest.actions.listWorkflowRuns({
+                ...context.repo, workflow_id: 'agent-safe-verify.yml',
+                event: 'pull_request', head_sha: context.sha
+              });
+              const run = data.workflow_runs.find(r => r.head_sha === context.sha &&
+                r.head_branch === pr.head.ref && r.pull_requests.some(p => p.number === pr.number));
+              if (run?.status === 'completed') {
+                if (run.conclusion !== 'success') throw Error('Verification failed');
+                const jobs = await github.rest.actions.listJobsForWorkflowRun({...context.repo, run_id: run.id});
+                if (!jobs.data.jobs.some(j => j.name === 'verify' && j.conclusion === 'success'))
+                  throw Error('Missing successful verification job');
+                core.info('Verified run ' + run.id);
+                return;
+              }
+              await new Promise(resolve => setTimeout(resolve, 20000));
+            }
+            throw Error('Verification timeout');
+
+  sync:
+    needs: verified
+    environment: DEV
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: stampaix-shared-existing-backend
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: integration/release-hardening-20261111
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.5
+      - name: Reject stale or unreviewed sources
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          env -u CI node scripts/verify-release-source.mjs
+          sha256sum -c <<'SUM'
+          38e9c35e88ddf6f6ee1c5b145a98f93522b71dce108de1af2372aa36e7d51a2a  convex/schema.ts
+          d1cd3ae4f4a04c38205b57912cdbc122597b57497c080a5403a605a09c9e1b9f  convex/crons.ts
+          62a4ab252da1b8a53248f18e204180051bb70b21141f647fdc9ef7a677527fec  convex/auth.config.ts
+          d1313194d8662cc9ceb0c961188fa1fe19f471d452ed17899cd1a4620119ba73  convex/convex.config.ts
+          SUM
+      - run: bun install --frozen-lockfile
+      - run: env -u CI node scripts/verify-release-source.mjs
+      - name: Check current PR and sync DEV functions only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEV_KEY: ${{ secrets.CONVEX_DEV_DEPLOY_KEY }}
+          APPLY_DEV: ${{ vars.STAMPAIX_APPLY_DEV }}
+        run: node scripts/sync-verified-dev.mjs

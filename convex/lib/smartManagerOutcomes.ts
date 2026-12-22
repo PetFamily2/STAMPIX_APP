@@ -60,8 +60,11 @@ export const SMART_MANAGER_MIN_CLOSED_OUTCOMES_FOR_REVIEW = 20;
 export function assessSmartManagerReturnEvidence(
   counters: SmartManagerOutcomeCounters
 ) {
-  const { awaitingReturnCount, returnedAfterCampaignCount, windowExpiredCount } =
-    counters;
+  const {
+    awaitingReturnCount,
+    returnedAfterCampaignCount,
+    windowExpiredCount,
+  } = counters;
   const closedOutcomeCount = returnedAfterCampaignCount + windowExpiredCount;
   const state =
     awaitingReturnCount > 0

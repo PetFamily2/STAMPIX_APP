@@ -32,18 +32,6 @@ async function expectRejectsWithCode(fn, code) {
   await expect(fn()).rejects.toThrow(code);
 }
 
-function expectGuardBefore(source, targetNeedle) {
-  const targetIndex = source.indexOf(targetNeedle);
-  const guardIndex = Math.max(
-    source.lastIndexOf('evaluateRevenueCatBillingGuard', targetIndex),
-    source.lastIndexOf('canStartRevenueCatPurchase', targetIndex)
-  );
-
-  expect(targetIndex).toBeGreaterThanOrEqual(0);
-  expect(guardIndex).toBeGreaterThanOrEqual(0);
-  expect(guardIndex).toBeLessThan(targetIndex);
-}
-
 describe('Phase A production exposure hardening', () => {
   test('seed and debug maintenance functions are internal only', () => {
     for (const [name, fn] of Object.entries(seedFunctions)) {
@@ -213,18 +201,6 @@ describe('Phase A client-forgery denials', () => {
     ).toBe(false);
   });
 
-  test('RevenueCat purchase SDK call is guarded before invocation', () => {
-    const source = readFileSync('contexts/RevenueCatContext.tsx', 'utf8');
-
-    expectGuardBefore(source, 'Purchases.purchasePackage');
-  });
-
-  test('RevenueCat restore SDK call is guarded before invocation', () => {
-    const source = readFileSync('contexts/RevenueCatContext.tsx', 'utf8');
-
-    expectGuardBefore(source, 'Purchases.restorePurchases');
-  });
-
   test('auth paywall does not expose a native purchase surface', () => {
     const source = readFileSync('app/(auth)/paywall/index.tsx', 'utf8');
 
@@ -247,31 +223,10 @@ describe('Phase A client-forgery denials', () => {
     );
   });
 
-  test('RevenueCat context cannot grant local premium from customer info', () => {
-    const source = readFileSync('contexts/RevenueCatContext.tsx', 'utf8');
-    const mockPurchaseStart = source.indexOf('if (MOCK_PAYMENTS)');
-    const mockPurchaseEnd = source.indexOf('// Expo Go', mockPurchaseStart);
-    const mockPurchaseBranch = source.slice(mockPurchaseStart, mockPurchaseEnd);
-
-    expect(source).not.toContain('planFromRevenueCatSubscriber');
-    expect(source).not.toContain('setSubscriptionPlan');
-    expect(source).not.toContain('handleCustomerInfo');
-    expect(source).not.toContain('const shouldSyncUserSubscription');
-    expect(source).not.toContain("return plan !== 'starter'");
-    expect(source).not.toContain("subscriptionPlan !== 'starter'");
-    expect(source).not.toContain('const isPaid');
-    expect(source).not.toContain(
-      "Alert.alert('הצלחה', 'הרכישות שוחזרו בהצלחה!')"
-    );
-    expect(mockPurchaseBranch).toContain(
-      'השדרוג לא זמין כרגע באפליקציה הזו. אפשר להמשיך להשתמש במסלול הנוכחי.'
-    );
-    expect(mockPurchaseBranch).toContain('return false;');
-    expect(source).toContain(
-      "const subscriptionPlan: SubscriptionPlan = 'starter'"
-    );
-    expect(source).toContain('const isPremium = false');
-    expect(source).toContain('await Purchases.getCustomerInfo();');
+  test('retired client billing cannot grant local premium', () => {
+    expect(existsSync('contexts/RevenueCatContext.tsx')).toBe(false);
+    const source = readFileSync('app/_layout.tsx', 'utf8');
+    expect(source).not.toMatch(/RevenueCatProvider|react-native-purchases/);
   });
 
   test('business plan onboarding does not expose a RevenueCat purchase entry point', () => {

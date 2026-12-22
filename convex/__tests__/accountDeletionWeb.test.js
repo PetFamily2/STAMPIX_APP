@@ -467,7 +467,7 @@ describe('account deletion request admin and retention', () => {
     const db = new FakeDb({
       users: [
         { _id: 'users_non_admin', isAdmin: false },
-        { _id: 'users_admin', isAdmin: true },
+        { _id: 'users_admin', isAdmin: true, isActive: true },
       ],
       accountDeletionRequests: [
         { _id: 'adr_old', status: 'new', createdAt: 10 },
@@ -495,7 +495,7 @@ describe('account deletion request admin and retention', () => {
       createdAt: now - 100,
     };
     const db = new FakeDb({
-      users: [{ _id: 'users_admin', isAdmin: true }],
+      users: [{ _id: 'users_admin', isAdmin: true, isActive: true }],
       accountDeletionRequests: [request],
     });
     const ctx = buildAuthCtx(db, 'users_admin');

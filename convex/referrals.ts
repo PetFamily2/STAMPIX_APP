@@ -493,7 +493,7 @@ function monthlyLimitToNumber(limit: MonthlyLimit) {
 
 async function requireAdminUser(ctx: any) {
   const actor = await requireCurrentUser(ctx);
-  if (actor.isAdmin !== true) {
+  if (actor.isAdmin !== true || actor.isActive !== true) {
     throw new Error('NOT_AUTHORIZED');
   }
   return actor;

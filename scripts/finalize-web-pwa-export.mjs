@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { verifyWebBuildEnvironment } from './lib/web-build-environment.mjs';
+
 const directory = process.argv[2];
 if (!directory) throw new Error('EXPORT_DIRECTORY_REQUIRED');
 const sha = execFileSync('git', ['rev-parse', 'HEAD'], {
@@ -10,6 +12,14 @@ const sha = execFileSync('git', ['rev-parse', 'HEAD'], {
 }).trim();
 if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error('INVALID_EXPORT_REVISION');
 const html = readFileSync(join(directory, 'index.html'), 'utf8');
+const entry = html.match(
+  /src="\/(_expo\/static\/js\/web\/index-[a-f0-9]+\.js)"/
+)?.[1];
+if (!entry) throw new Error('PWA_ENTRY_NOT_FOUND');
+verifyWebBuildEnvironment(
+  readFileSync(join(directory, entry), 'utf8'),
+  process.env
+);
 const manifest = JSON.parse(
   readFileSync(join(directory, 'manifest.webmanifest'), 'utf8')
 );
@@ -27,6 +37,32 @@ if (
   !manifest.icons.some((icon) => icon.src === '/pwa/icon.png')
 )
   throw new Error('PWA_MANIFEST_INVALID');
+for (const [src, size, purpose] of [
+  ['/pwa/icon-192.png', 192, 'any'],
+  ['/pwa/icon-512.png', 512, 'any'],
+  ['/pwa/icon-maskable-512.png', 512, 'maskable'],
+]) {
+  const sizes = `${size}x${size}`;
+  if (
+    !manifest.icons.some(
+      (icon) =>
+        icon.src === src &&
+        icon.sizes === sizes &&
+        icon.type === 'image/png' &&
+        icon.purpose === purpose
+    )
+  )
+    throw new Error('PWA_INSTALL_ICON_MISSING');
+  const png = readFileSync(join(directory, src.slice(1)));
+  if (
+    png.length < 24 ||
+    png.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a' ||
+    png.toString('ascii', 12, 16) !== 'IHDR' ||
+    png.readUInt32BE(16) !== size ||
+    png.readUInt32BE(20) !== size
+  )
+    throw new Error('PWA_INSTALL_ICON_INVALID');
+}
 for (const path of [
   'pwa/icon.png',
   'pwa/offline.html',
@@ -58,7 +94,13 @@ writeFileSync(
   join(directory, 'pwa/release.json'),
   JSON.stringify({
     revision: sha,
-    scannerRollout: 'preview-allowlist-device-gated',
+    scannerRollout:
+      process.env.EXPO_PUBLIC_APP_ENV === 'production' &&
+      process.env.EXPO_PUBLIC_PWA_RELEASE_GATE === 'accepted-web-public-v1' &&
+      process.env.EXPO_PUBLIC_WEB_SCANNER_COMMANDS === 'true' &&
+      process.env.EXPO_PUBLIC_WEB_SCANNER_BACKEND === 'verified-production'
+        ? 'production-public-server-rbac'
+        : 'preview-allowlist-device-gated',
     offlineWrites: false,
   }) + '\n'
 );

@@ -20,7 +20,7 @@ const files = new Set(
       .split('\n'),
   ].filter(Boolean)
 );
-// Release Candidate scope is authorized. Preserve the Native camera and billing/RTL contracts.
+// Preserve the camera, billing and RTL contracts; only allow exact reviewed retirements.
 for (const file of [
   'components/QrScanner.tsx',
   'app/(authenticated)/(staff)/scanner.tsx',
@@ -32,25 +32,58 @@ for (const file of [
 ]) {
   const before = execFileSync('git', ['show', `${base}:${file}`]);
   const current = readFileSync(file);
-  const approvedAdaptiveWinback = file === 'convex/scanner.ts' &&
-    createHash('sha256').update(current.toString('utf8').replace(/\r\n/g, '\n')).digest('hex') ===
+  const approvedAdaptiveWinback =
+    file === 'convex/scanner.ts' &&
+    createHash('sha256')
+      .update(current.toString('utf8').replace(/\r\n/g, '\n'))
+      .digest('hex') ===
       '3a25cfd9d337d7d9f2e4486150c4c663697437c89230d1affb9cabf7f10ea835';
-  if (!before.equals(current) && !approvedAdaptiveWinback) {
+  const approvedStoreClientRemoval =
+    file === 'config/appConfig.ts' &&
+    createHash('sha256')
+      .update(current.toString('utf8').replace(/\r\n/g, '\n'))
+      .digest('hex') ===
+      '6cb2a4b2b8acac48044a20b05bd7f009d730fc0210fb7eb8b592d0ca2542b6dd';
+  const approvedWebOnlyAppConfig =
+    file === 'app.json' &&
+    createHash('sha256')
+      .update(current.toString('utf8').replace(/\r\n/g, '\n'))
+      .digest('hex') ===
+      '8d778e9259d818664f1b54de769d0aad636fe4013b555e8fc3c5f6bee96cb62b';
+  const reviewedActiveAdminGuard =
+    file === 'convex/referrals.ts' &&
+    createHash('sha256')
+      .update(current.toString('utf8').replace(/\r\n/g, '\n'))
+      .digest('hex') ===
+      '839574f828e94f3a40353e96858900933368837676919dbae0103924e6e54389';
+  if (
+    !before.equals(current) &&
+    !approvedAdaptiveWinback &&
+    !approvedStoreClientRemoval &&
+    !approvedWebOnlyAppConfig &&
+    !reviewedActiveAdminGuard
+  ) {
     throw new Error(`Protected camera/billing/backend source changed: ${file}`);
   }
 }
-// Freeze the already approved RC Native maps/location/push implementation as well.
-for (const file of [
-  'components/customer/DiscoveryMap.tsx',
-  'hooks/useCurrentLocation.ts',
-  'contexts/PushNotificationsContext.tsx',
-]) {
+// Keep the frozen location logic. The retired native map and Expo push
+// provider must remain absent; browser map and Web Push are independent.
+for (const file of ['hooks/useCurrentLocation.ts']) {
   const approved = execFileSync('git', [
     'show',
-    `c8c59939b2c6fb253290251d370c4b1dfa67b8da:${file}`,
+    'c8c59939b2c6fb253290251d370c4b1dfa67b8da:' + file,
   ]);
   if (!approved.equals(readFileSync(file)))
-    throw new Error(`Protected Native maps/location/push changed: ${file}`);
+    throw new Error('Protected location logic changed: ' + file);
+}
+if (
+  readFileSync('components/customer/DiscoveryMap.tsx', 'utf8') !==
+    "export { DiscoveryMap } from './DiscoveryMap.web';\n" ||
+  execFileSync('git', ['ls-files', 'contexts/PushNotificationsContext.tsx'], {
+    encoding: 'utf8',
+  }).trim()
+) {
+  throw new Error('Retired native map and push paths must not return');
 }
 // Preserve existing table fields and indexes. The 2026-10-28 full Web launch
 // adds exactly two public-discovery read indexes; no field or data migration.
@@ -153,17 +186,36 @@ for (const [name, source] of oldTables) {
     (name === 'businesses' &&
       withoutApprovedDiscoveryIndexes(next) === source) ||
     (name === 'campaigns' &&
-      next?.replace("    adaptiveWinback: v.optional(v.object({\n      fingerprint: v.string(),\n      limit: v.number(),\n      unitCostAgorot: v.number(),\n      budgetAgorot: v.number(),\n      productName: v.optional(v.string()),\n      issued: v.number(),\n      enabled: v.boolean(),\n    })),\n", '')
-        .replace("    .index('by_businessId_automationEnabled', ['businessId', 'automationEnabled'])\n", '')
-        .replace("    .index('by_businessId_activationStatus', ['businessId', 'activationStatus'])\n", '')
-        .replace("    .index('by_businessId_deliveryAttempt', ['businessId', 'managementDelivery.nextAttemptAt'])\n", '') === source) ||
+      next
+        ?.replace(
+          '    adaptiveWinback: v.optional(v.object({\n      fingerprint: v.string(),\n      limit: v.number(),\n      unitCostAgorot: v.number(),\n      budgetAgorot: v.number(),\n      productName: v.optional(v.string()),\n      issued: v.number(),\n      enabled: v.boolean(),\n    })),\n',
+          ''
+        )
+        .replace(
+          "    .index('by_businessId_automationEnabled', ['businessId', 'automationEnabled'])\n",
+          ''
+        )
+        .replace(
+          "    .index('by_businessId_activationStatus', ['businessId', 'activationStatus'])\n",
+          ''
+        )
+        .replace(
+          "    .index('by_businessId_deliveryAttempt', ['businessId', 'managementDelivery.nextAttemptAt'])\n",
+          ''
+        ) === source) ||
     (name === 'campaignRuns' &&
-      next?.replace("    managementMeasurement: v.optional(v.object({\n      state: v.union(v.literal('pending'), v.literal('complete'), v.literal('unavailable')),\n      page: v.number(),\n      cursor: v.optional(v.string()),\n      contacted: v.number(),\n      returned: v.number(),\n      redemptions: v.number(),\n    })),\n", '') === source) ||
+      next?.replace(
+        "    managementMeasurement: v.optional(v.object({\n      state: v.union(v.literal('pending'), v.literal('complete'), v.literal('unavailable')),\n      page: v.number(),\n      cursor: v.optional(v.string()),\n      contacted: v.number(),\n      returned: v.number(),\n      redemptions: v.number(),\n    })),\n",
+        ''
+      ) === source) ||
     (name === 'staffInvites' &&
       next?.replace(
         "    linkInvite: v.optional(v.boolean()),\n    linkRequestedUserId: v.optional(v.id('users')),\n",
         ''
-      ) === source);
+      ) === source) ||
+    (name === 'legalAcceptances' &&
+      next?.replace("      v.literal('existing_oauth_explicit'),\n", '') ===
+        source);
   if (!next || !unchanged) {
     throw new Error(`Existing schema table changed: ${name}`);
   }

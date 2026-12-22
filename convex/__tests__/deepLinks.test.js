@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
-import { isAllowedAuthAppRedirect, resolveAuthRedirectUrl } from '../auth';
-import { buildJoinFallbackOpenAppUrl } from '../http';
+import { resolveAuthRedirectUrl } from '../auth';
+import { buildJoinFallbackWebUrl } from '../http';
 
 describe('Phase C2 join links', () => {
-  test('fallback app link preserves supported join params on the app scheme', () => {
+  test('fallback Web link preserves supported join params on the fixed HTTPS origin', () => {
     expect(
-      buildJoinFallbackOpenAppUrl({
+      buildJoinFallbackWebUrl({
         biz: 'biz_123',
         ref: 'ref_456',
         bref: 'bref_789',
@@ -15,22 +15,36 @@ describe('Phase C2 join links', () => {
         camp: 'summer',
       })
     ).toBe(
-      'stampaix://join?biz=biz_123&ref=ref_456&bref=bref_789&src=qr+counter&camp=summer'
+      'https://business.stampaix.com/join?biz=biz_123&ref=ref_456&bref=bref_789&src=qr+counter&camp=summer'
     );
   });
 
-  test('fallback app link supports referral-only links', () => {
+  test('fallback Web link supports referral-only links', () => {
     expect(
-      buildJoinFallbackOpenAppUrl({
+      buildJoinFallbackWebUrl({
         ref: 'ref_456',
       })
-    ).toBe('stampaix://join?ref=ref_456');
+    ).toBe('https://business.stampaix.com/join?ref=ref_456');
 
     expect(
-      buildJoinFallbackOpenAppUrl({
+      buildJoinFallbackWebUrl({
         bref: 'bref_789',
       })
-    ).toBe('stampaix://join?bref=bref_789');
+    ).toBe('https://business.stampaix.com/join?bref=bref_789');
+  });
+
+  test('the existing signed-off QA target never redirects Convex QA scans to production', () => {
+    expect(
+      buildJoinFallbackWebUrl(
+        { biz: '  biz_123  ', src: 'mobile' },
+        'https://utmost-fennec-280.convex.site'
+      )
+    ).toBe(
+      'https://review.stampaix-web-qa.pages.dev/join?biz=biz_123&src=mobile'
+    );
+    expect(
+      buildJoinFallbackWebUrl({ ref: 'ref_456' }, 'https://untrusted.example')
+    ).toBe('https://business.stampaix.com/join?ref=ref_456');
   });
 
   test('generated join links use the production stampaix.com domain', () => {
@@ -52,41 +66,23 @@ describe('Phase C2 join links', () => {
 });
 
 describe('Phase C2 OAuth redirect safety', () => {
-  test('production keeps app scheme redirects and blocks Expo dev prefixes', () => {
-    const productionEnv = {
-      CONVEX_DEPLOYMENT: 'prod:stampaix',
-      CONVEX_SITE_URL: 'https://example-deployment.convex.site',
-    };
-
-    expect(
-      isAllowedAuthAppRedirect('stampaix://oauth-callback', productionEnv)
-    ).toBeTrue();
-    expect(
-      isAllowedAuthAppRedirect('exp://127.0.0.1:8081', productionEnv)
-    ).toBeFalse();
-    expect(
-      isAllowedAuthAppRedirect('exps://127.0.0.1:8081', productionEnv)
-    ).toBeFalse();
-    expect(
-      isAllowedAuthAppRedirect('https://auth.expo.io/@owner/app', productionEnv)
-    ).toBeFalse();
-  });
-
-  test('development Expo redirects remain available outside production', () => {
-    const developmentEnv = {
-      CONVEX_DEPLOYMENT: 'dev:stampaix',
-      CONVEX_SITE_URL: 'https://stampaix-dev.convex.site',
-    };
-
-    expect(resolveAuthRedirectUrl('exp://127.0.0.1:8081', developmentEnv)).toBe(
-      'exp://127.0.0.1:8081'
-    );
-    expect(
-      resolveAuthRedirectUrl('https://auth.expo.io/@owner/app', developmentEnv)
-    ).toBe('https://auth.expo.io/@owner/app');
-    expect(
-      resolveAuthRedirectUrl('exps://127.0.0.1:8081', developmentEnv)
-    ).toBe('exps://127.0.0.1:8081');
+  test('only browser callbacks remain; former app and development schemes are rejected', () => {
+    for (const deployment of ['prod:stampaix', 'dev:stampaix']) {
+      const env = {
+        CONVEX_DEPLOYMENT: deployment,
+        CONVEX_SITE_URL: 'https://stampaix.convex.site',
+      };
+      for (const url of [
+        'stampaix://oauth-callback',
+        'exp://127.0.0.1:8081',
+        'exps://127.0.0.1:8081',
+        'https://auth.expo.io/@owner/app',
+      ]) {
+        expect(() => resolveAuthRedirectUrl(url, env)).toThrow(
+          'Invalid redirectTo'
+        );
+      }
+    }
   });
 
   test('production resolves safe relative redirects through the site URL', () => {

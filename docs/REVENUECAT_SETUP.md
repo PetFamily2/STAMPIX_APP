@@ -1,3 +1,7 @@
+> Historical archive only. Do not use it to configure the active Web/PWA product.
+> The client SDK, webhook, and outbound store reward integrations are retired.
+> Historical provider records and the corresponding schema remain intact.
+
 ﻿# RevenueCat Setup (iOS + Android)
 
 **Rollback only.** The store launch does not sell subscriptions inside native iOS or Android. Business Web purchases through SUMIT, and Convex is the entitlement authority. Keep this document for an explicit RevenueCat rollback. Do not treat it as the launch purchase path.

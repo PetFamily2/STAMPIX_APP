@@ -23,11 +23,6 @@ import { CARD_THEMES } from '@/constants/cardThemes';
 import { useAppMode } from '@/contexts/AppModeContext';
 import { useOnboarding } from '@/contexts/OnboardingContext';
 import { useUser } from '@/contexts/UserContext';
-import {
-  clearMarketingAcquisition,
-  getMarketingAcquisition,
-  updateMarketingAcquisition,
-} from '@/lib/onboarding/marketingAcquisition';
 import { api } from '@/convex/_generated/api';
 import type { Id } from '@/convex/_generated/dataModel';
 import { Alert } from '@/lib/alert';
@@ -48,6 +43,11 @@ import {
   resolveBusinessOnboardingFlow,
   withBusinessOnboardingFlow,
 } from '@/lib/onboarding/businessOnboardingFlow';
+import {
+  clearMarketingAcquisition,
+  getMarketingAcquisition,
+  updateMarketingAcquisition,
+} from '@/lib/onboarding/marketingAcquisition';
 import { alignItems, flexDirection, justifyContent } from '@/lib/rtl';
 
 const TEXT = {
@@ -170,7 +170,6 @@ export default function PreviewCardScreen() {
         businessOnboardingDraft.usageAreas.length > 0
           ? businessOnboardingDraft.usageAreas
           : undefined,
-      ownerAgeRange: businessOnboardingDraft.ageRange ?? undefined,
       businessExample: businessOnboardingDraft.businessExample ?? undefined,
       cadenceBand: businessOnboardingDraft.cadenceBand ?? undefined,
       birthdayCampaignRelevant:

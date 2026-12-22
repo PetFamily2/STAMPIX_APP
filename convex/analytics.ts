@@ -3,7 +3,7 @@ import type { Id } from './_generated/dataModel';
 import { query } from './_generated/server';
 
 import { assertEntitlement } from './entitlements';
-import { requireActorIsStaffForBusiness } from './guards';
+import { requireActorHasBusinessCapability } from './guards';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_MS = DAY_MS * 7;
@@ -450,7 +450,11 @@ export const getBusinessActivity = query({
       return emptyResponse;
     }
 
-    await requireActorIsStaffForBusiness(ctx, businessId);
+    await requireActorHasBusinessCapability(
+      ctx,
+      businessId,
+      'access_analytics'
+    );
     return collectBusinessActivity(ctx, businessId);
   },
 });
@@ -464,7 +468,11 @@ export const getMerchantActivity = query({
       return emptyMerchantResponse;
     }
 
-    await requireActorIsStaffForBusiness(ctx, businessId);
+    await requireActorHasBusinessCapability(
+      ctx,
+      businessId,
+      'access_analytics'
+    );
     await assertEntitlement(ctx, businessId, {
       featureKey: 'canSeeAdvancedReports',
     });

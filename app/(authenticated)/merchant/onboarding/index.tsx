@@ -11,13 +11,13 @@ import {
 } from '@/contexts/OnboardingContext';
 import { api } from '@/convex/_generated/api';
 import {
-  getMarketingAcquisition,
-  MARKETING_ACTIVATION_ROUTE,
-} from '@/lib/onboarding/marketingAcquisition';
-import {
   getBusinessOnboardingRouteForStep,
   resolveBusinessOnboardingFlow,
 } from '@/lib/onboarding/businessOnboardingFlow';
+import {
+  getMarketingAcquisition,
+  MARKETING_ACTIVATION_ROUTE,
+} from '@/lib/onboarding/marketingAcquisition';
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -91,7 +91,7 @@ function toBusinessOnboardingDraft(
     firstName:
       typeof source.firstName === 'string' ? source.firstName : undefined,
     lastName: typeof source.lastName === 'string' ? source.lastName : undefined,
-    ageRange: typeof source.ageRange === 'string' ? source.ageRange : null,
+    ageRange: null,
     discoverySource:
       typeof source.discoverySource === 'string'
         ? source.discoverySource

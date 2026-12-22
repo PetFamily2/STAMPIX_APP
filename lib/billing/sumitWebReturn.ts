@@ -14,7 +14,9 @@ function readUniqueValue(
     if (key.toLowerCase() === name) {
       for (const entry of Array.isArray(value) ? value : [value]) {
         const normalized = entry?.trim();
-        if (normalized) values.add(normalized);
+        if (normalized) {
+          values.add(normalized);
+        }
       }
     }
   }
@@ -64,5 +66,41 @@ export function isVerifiedActiveSumitResult(result: unknown): boolean {
     value.ok === true &&
     (value.subscriptionStatus === 'active' ||
       value.subscriptionStatus === 'trialing')
+  );
+}
+
+// Never move payment identifiers or session data between browser origins.
+export function matchesSumitOrigin(
+  origin: string,
+  target?: string | null
+): boolean {
+  if (!target) {
+    return false;
+  }
+  try {
+    const url = new URL(target);
+    return (
+      url.origin === origin &&
+      !url.username &&
+      !url.password &&
+      (url.protocol === 'https:' ||
+        (url.protocol === 'http:' &&
+          ['localhost', '127.0.0.1'].includes(url.hostname)))
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function canOpenSumitCheckout(
+  origin: string,
+  result: {
+    successUrl?: string;
+    cancelUrl?: string;
+  }
+): boolean {
+  return (
+    matchesSumitOrigin(origin, result.successUrl) &&
+    matchesSumitOrigin(origin, result.cancelUrl)
   );
 }

@@ -66,10 +66,16 @@ describe('server-observed recommendation completion predicates', () => {
 });
 
 test('configured coverage completes the action without claiming customers returned', () => {
-  expect(isRecommendationCompletionSatisfied('retention.reengage_inactive', {
-    inactiveCustomerCount: 2, inactiveActionCovered: true,
-  })).toBe(true);
-  expect(isRecommendationCompletionSatisfied('retention.reengage_inactive', {
-    inactiveCustomerCount: 2, inactiveActionCovered: false,
-  })).toBe(false);
+  expect(
+    isRecommendationCompletionSatisfied('retention.reengage_inactive', {
+      inactiveCustomerCount: 2,
+      inactiveActionCovered: true,
+    })
+  ).toBe(true);
+  expect(
+    isRecommendationCompletionSatisfied('retention.reengage_inactive', {
+      inactiveCustomerCount: 2,
+      inactiveActionCovered: false,
+    })
+  ).toBe(false);
 });

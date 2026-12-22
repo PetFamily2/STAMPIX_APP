@@ -6,8 +6,8 @@ import { api } from '@/convex/_generated/api';
 import { useActiveBusiness } from '@/hooks/useActiveBusiness';
 import { buildWebWinbackDraft } from '@/lib/campaigns/webWinbackDraft';
 import {
-  BUSINESS_WEB_TOKENS as TOKENS,
   businessWebTypographyCss,
+  BUSINESS_WEB_TOKENS as TOKENS,
 } from '@/lib/design/businessWebTokens';
 
 export function WebWinbackCampaignSetup({
@@ -114,7 +114,11 @@ export function WebWinbackCampaignSetup({
           inFlight.current = true;
           setBusy(true);
           setError('');
-          void createDraft({ businessId: activeBusinessId, ...draft, reuseMatchingWinback: true })
+          void createDraft({
+            businessId: activeBusinessId,
+            ...draft,
+            reuseMatchingWinback: true,
+          })
             .then((result) => {
               if (alive.current) {
                 router.replace({
@@ -143,61 +147,81 @@ export function WebWinbackCampaignSetup({
         }}
       >
         <h2>הזמנה לחזור</h2>
-        <p>לקוחות שלא ביקרו במשך {days || '—'} ימים. רק לקוחות עם הסכמה לדיוור.</p>
-        {preview ? <div className="message-preview"><strong>{preview.messageTitle}</strong><p>{preview.messageBody}</p></div> : <p>יש להשלים את ההגדרות.</p>}
-        <button className="secondary-link" type="button" disabled={busy || !canCreate} onClick={() => setShowSettings(!showSettings)}>{showSettings ? 'סגירת הגדרות' : 'שינוי הגדרות'}</button>
-        {showSettings ? <>
-        <label>
-          אחרי כמה ימים ללא פעילות?
-          <input
-            type="number"
-            min={1}
-            max={365}
-            step={1}
-            required={true}
-            value={days}
-            disabled={busy || !canCreate}
-            onChange={(event) => setDays(event.target.value)}
-          />
-        </label>
-        <fieldset
-          className="choices"
-          style={{ border: 0, padding: 0, margin: 0 }}
+        <p>
+          לקוחות שלא ביקרו במשך {days || '—'} ימים. רק לקוחות עם הסכמה לדיוור.
+        </p>
+        {preview ? (
+          <div className="message-preview">
+            <strong>{preview.messageTitle}</strong>
+            <p>{preview.messageBody}</p>
+          </div>
+        ) : (
+          <p>יש להשלים את ההגדרות.</p>
+        )}
+        <button
+          className="secondary-link"
+          type="button"
+          disabled={busy || !canCreate}
+          onClick={() => setShowSettings(!showSettings)}
         >
-          <legend>סוג הפנייה</legend>
-          <button
-            type="button"
-            aria-pressed={mode === 'invite'}
-            disabled={busy || !canCreate}
-            onClick={() => setMode('invite')}
-          >
-            הזמנה לחזור
-          </button>
-          <button
-            type="button"
-            aria-pressed={mode === 'offer'}
-            disabled={busy || !canCreate}
-            onClick={() => setMode('offer')}
-          >
-            הצעה אטרקטיבית
-          </button>
-        </fieldset>
-        {mode === 'offer' ? (
-          <label>
-            מה ההצעה ללקוח?
-            <textarea
-              required={true}
-              minLength={3}
-              maxLength={400}
-              rows={3}
-              value={offer}
-              disabled={busy || !canCreate}
-              onChange={(event) => setOffer(event.target.value)}
-            />
-          </label>
+          {showSettings ? 'סגירת הגדרות' : 'שינוי הגדרות'}
+        </button>
+        {showSettings ? (
+          <>
+            <label>
+              אחרי כמה ימים ללא פעילות?
+              <input
+                type="number"
+                min={1}
+                max={365}
+                step={1}
+                required={true}
+                value={days}
+                disabled={busy || !canCreate}
+                onChange={(event) => setDays(event.target.value)}
+              />
+            </label>
+            <fieldset
+              className="choices"
+              style={{ border: 0, padding: 0, margin: 0 }}
+            >
+              <legend>סוג הפנייה</legend>
+              <button
+                type="button"
+                aria-pressed={mode === 'invite'}
+                disabled={busy || !canCreate}
+                onClick={() => setMode('invite')}
+              >
+                הזמנה לחזור
+              </button>
+              <button
+                type="button"
+                aria-pressed={mode === 'offer'}
+                disabled={busy || !canCreate}
+                onClick={() => setMode('offer')}
+              >
+                הצעה אטרקטיבית
+              </button>
+            </fieldset>
+            {mode === 'offer' ? (
+              <label>
+                מה ההצעה ללקוח?
+                <textarea
+                  required={true}
+                  minLength={3}
+                  maxLength={400}
+                  rows={3}
+                  value={offer}
+                  disabled={busy || !canCreate}
+                  onChange={(event) => setOffer(event.target.value)}
+                />
+              </label>
+            ) : null}
+            {mode === 'offer' ? (
+              <p>תוכן ההודעה בלבד; הטבה במערכת מוגדרת במסך האישור.</p>
+            ) : null}
+          </>
         ) : null}
-        {mode === 'offer' ? <p>תוכן ההודעה בלבד; הטבה במערכת מוגדרת במסך האישור.</p> : null}
-        </> : null}
         {!canCreate ? <p role="alert">אין הרשאה ליצור קמפיין.</p> : null}
         <p>טיוטה בלבד. שליחה רק לאחר אישור.</p>
         {error ? <p role="alert">{error}</p> : null}
@@ -213,36 +237,46 @@ export function WebWinbackCampaignSetup({
       </form>
       {existing.length > 0 ? (
         <aside>
-          <button type="button" onClick={() => setShowExisting(!showExisting)} disabled={busy}>{showExisting ? 'הסתרת קמפיינים קיימים' : `קמפיינים קיימים (${existing.length})`}</button>
-          {showExisting ? <>
-          {existing.map(
-            (campaign: {
-              campaignId: string;
-              messageTitle?: string;
-              lifecycle: string;
-            }) => (
-              <button
-                key={campaign.campaignId}
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  router.push({
-                    pathname: '/business/campaign/[campaignId]',
-                    params: {
-                      campaignId: campaign.campaignId,
-                      businessId: String(activeBusinessId),
-                      review: '1',
-                    },
-                  } as Href)
-                }
-              >
-                {campaign.messageTitle || 'קמפיין החזרה'} ·{' '}
-                {campaign.lifecycle === 'active' ? 'פעיל' : 'לא פעיל'} · לפתיחה
-              </button>
-            )
-          )}
-
-          </> : null}
+          <button
+            type="button"
+            onClick={() => setShowExisting(!showExisting)}
+            disabled={busy}
+          >
+            {showExisting
+              ? 'הסתרת קמפיינים קיימים'
+              : `קמפיינים קיימים (${existing.length})`}
+          </button>
+          {showExisting ? (
+            <>
+              {existing.map(
+                (campaign: {
+                  campaignId: string;
+                  messageTitle?: string;
+                  lifecycle: string;
+                }) => (
+                  <button
+                    key={campaign.campaignId}
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      router.push({
+                        pathname: '/business/campaign/[campaignId]',
+                        params: {
+                          campaignId: campaign.campaignId,
+                          businessId: String(activeBusinessId),
+                          review: '1',
+                        },
+                      } as Href)
+                    }
+                  >
+                    {campaign.messageTitle || 'קמפיין החזרה'} ·{' '}
+                    {campaign.lifecycle === 'active' ? 'פעיל' : 'לא פעיל'} ·
+                    לפתיחה
+                  </button>
+                )
+              )}
+            </>
+          ) : null}
         </aside>
       ) : null}
     </section>

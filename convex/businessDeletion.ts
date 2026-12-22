@@ -13,10 +13,8 @@ import {
   requireCurrentUser,
 } from './guards';
 import { readDeletionBillingSafety } from './lib/billing/deletionSafety';
-import { sendExpoPushMessages } from './pushNotifications';
 
 const DELETE_BATCH_SIZE = 50;
-const SCHEDULED_PUSH_TIMEOUT_MS = 5 * 60 * 1000;
 const COMPLETED_JOB_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 type DeletionPhase = Doc<'businessDeletionJobs'>['phase'];
@@ -26,14 +24,6 @@ type BusinessDeletionProcessResult =
 type BusinessDeletionWorkerResult =
   | BusinessDeletionProcessResult
   | { status: 'failed' };
-type PermanentDeletionPushClaim =
-  | { claimed: false }
-  | {
-      claimed: true;
-      businessName: string;
-      tokens: Array<{ tokenId: Id<'pushTokens'>; token: string }>;
-    };
-
 const internalDeletionApi = {
   runBusinessDeletionWorkerInternal: makeFunctionReference<
     'action',
@@ -57,23 +47,8 @@ const internalDeletionApi = {
   claimPermanentDeletionPushAttemptInternal: makeFunctionReference<
     'mutation',
     { recipientId: Id<'businessDeletionRecipients'> },
-    PermanentDeletionPushClaim
+    { claimed: false }
   >('businessDeletion:claimPermanentDeletionPushAttemptInternal'),
-  finalizePermanentDeletionPushAttemptInternal: makeFunctionReference<
-    'mutation',
-    {
-      recipientId: Id<'businessDeletionRecipients'>;
-      status: 'sent' | 'failed' | 'unknown';
-      failureDetail?: string;
-      deviceNotRegisteredTokenIds: Array<Id<'pushTokens'>>;
-    },
-    { status: 'stale' | 'sent' | 'failed' | 'unknown' }
-  >('businessDeletion:finalizePermanentDeletionPushAttemptInternal'),
-  deliverPermanentDeletionPushInternal: makeFunctionReference<
-    'action',
-    { recipientId: Id<'businessDeletionRecipients'> },
-    { status: 'stale_or_skipped' | 'sent' | 'failed' | 'unknown' }
-  >('businessDeletion:deliverPermanentDeletionPushInternal'),
 } as const;
 
 function normalizeConfirmationName(value: string) {
@@ -601,6 +576,17 @@ async function captureAsset(
   });
 }
 
+async function markUnsupportedDeletionWarning(
+  ctx: any,
+  recipient: Doc<'businessDeletionRecipients'>
+) {
+  await ctx.db.patch(recipient._id, {
+    pushStatus: 'skipped',
+    failureDetail: 'browser_deletion_warning_unavailable',
+    updatedAt: Date.now(),
+  });
+}
+
 export const claimPermanentDeletionPushAttemptInternal = internalMutation({
   args: { recipientId: v.id('businessDeletionRecipients') },
   handler: async (ctx, { recipientId }) => {
@@ -608,44 +594,10 @@ export const claimPermanentDeletionPushAttemptInternal = internalMutation({
     if (!recipient || recipient.pushStatus !== 'scheduled') {
       return { claimed: false as const };
     }
-    const job = await ctx.db.get(recipient.jobId);
-    if (!job) {
-      await ctx.db.patch(recipient._id, {
-        pushStatus: 'skipped',
-        failureDetail: 'job_not_found',
-        updatedAt: Date.now(),
-      });
-      return { claimed: false as const };
-    }
-    const now = Date.now();
-    const tokens = await ctx.db
-      .query('pushTokens')
-      .withIndex('by_userId', (q: any) => q.eq('userId', recipient.userId))
-      .filter((q: any) => q.eq(q.field('isActive'), true))
-      .collect();
-    if (tokens.length === 0) {
-      await ctx.db.patch(recipient._id, {
-        pushStatus: 'skipped',
-        attemptedAt: now,
-        deliveredAt: now,
-        failureDetail: 'no_active_push_token',
-        updatedAt: now,
-      });
-      return { claimed: false as const };
-    }
-    await ctx.db.patch(recipient._id, {
-      pushStatus: 'attempted',
-      attemptedAt: now,
-      updatedAt: now,
-    });
-    return {
-      claimed: true as const,
-      businessName: job.businessNameSnapshot,
-      tokens: tokens.map((token: Doc<'pushTokens'>) => ({
-        tokenId: token._id,
-        token: token.token,
-      })),
-    };
+    // Compatibility for an old native job that had not been claimed. It
+    // performed no delivery; do not imply the browser was notified.
+    await markUnsupportedDeletionWarning(ctx, recipient);
+    return { claimed: false as const };
   },
 });
 
@@ -685,59 +637,11 @@ export const finalizePermanentDeletionPushAttemptInternal = internalMutation({
 export const deliverPermanentDeletionPushInternal = internalAction({
   args: { recipientId: v.id('businessDeletionRecipients') },
   handler: async (ctx, { recipientId }) => {
-    const claim = await ctx.runMutation(
+    await ctx.runMutation(
       internalDeletionApi.claimPermanentDeletionPushAttemptInternal,
       { recipientId }
     );
-    if (!claim.claimed) {
-      return { status: 'stale_or_skipped' as const };
-    }
-    const title = 'העסק נמחק לצמיתות';
-    const body = `העסק ${claim.businessName} נמחק לצמיתות מ-StampAix. הכרטיסים והגישה לעסק אינם זמינים עוד.`;
-    const result = await sendExpoPushMessages(
-      claim.tokens.map((token: { token: string }) => ({
-        to: token.token,
-        title,
-        body,
-        sound: 'default' as const,
-        channelId: 'default',
-        data: { type: 'business_permanently_deleted' },
-      }))
-    );
-    const deviceNotRegisteredTokenIds: Id<'pushTokens'>[] = [];
-    let sent = false;
-    const failureDetail = !result.ok
-      ? result.errorMessage
-      : result.tickets.length !== claim.tokens.length ||
-          result.tickets.some(
-            (ticket) => ticket?.status !== 'ok' && ticket?.status !== 'error'
-          )
-        ? 'expo_push_ticket_alignment_uncertain'
-        : undefined;
-    if (result.ok && !failureDetail) {
-      result.tickets.forEach((ticket, index) => {
-        if (ticket?.status === 'ok') {
-          sent = true;
-        }
-        if (ticket?.details?.error === 'DeviceNotRegistered') {
-          const tokenId = claim.tokens[index]?.tokenId;
-          if (tokenId) {
-            deviceNotRegisteredTokenIds.push(tokenId);
-          }
-        }
-      });
-    }
-    const status = failureDetail ? 'unknown' : sent ? 'sent' : 'failed';
-    await ctx.runMutation(
-      internalDeletionApi.finalizePermanentDeletionPushAttemptInternal,
-      {
-        recipientId,
-        status,
-        failureDetail,
-        deviceNotRegisteredTokenIds,
-      }
-    );
-    return { status };
+    return { status: 'stale_or_skipped' as const };
   },
 });
 
@@ -860,50 +764,23 @@ async function runScheduleNotifications(
   ctx: any,
   job: Doc<'businessDeletionJobs'>
 ) {
-  const pending = await ctx.db
-    .query('businessDeletionRecipients')
-    .withIndex('by_jobId_pushStatus', (q: any) =>
-      q.eq('jobId', job._id).eq('pushStatus', 'pending')
-    )
-    .take(DELETE_BATCH_SIZE);
-  if (pending.length > 0) {
-    const now = Date.now();
-    for (const recipient of pending) {
-      await ctx.db.patch(recipient._id, {
-        pushStatus: 'scheduled',
-        scheduledAt: now,
-        updatedAt: now,
-      });
-      await ctx.scheduler.runAfter(
-        0,
-        internalDeletionApi.deliverPermanentDeletionPushInternal,
-        { recipientId: recipient._id }
-      );
-    }
-    await continuePhase(ctx, job);
-    return;
-  }
-  const scheduled = await ctx.db
-    .query('businessDeletionRecipients')
-    .withIndex('by_jobId_pushStatus', (q: any) =>
-      q.eq('jobId', job._id).eq('pushStatus', 'scheduled')
-    )
-    .first();
-  if (scheduled) {
-    if (
-      Number(scheduled.scheduledAt ?? 0) <=
-      Date.now() - SCHEDULED_PUSH_TIMEOUT_MS
-    ) {
-      await ctx.db.patch(scheduled._id, {
-        pushStatus: 'failed',
-        failureDetail: 'push_attempt_timeout',
-        updatedAt: Date.now(),
-      });
+  // Push was best-effort even before the native release was retired. Preserve
+  // delete eligibility and advance in bounded batches without sending or
+  // claiming a warning. In-flight historical attempts remain untouched.
+  for (const status of ['pending', 'scheduled'] as const) {
+    const recipients = await ctx.db
+      .query('businessDeletionRecipients')
+      .withIndex('by_jobId_pushStatus', (q: any) =>
+        q.eq('jobId', job._id).eq('pushStatus', status)
+      )
+      .take(DELETE_BATCH_SIZE);
+    if (recipients.length > 0) {
+      for (const recipient of recipients) {
+        await markUnsupportedDeletionWarning(ctx, recipient);
+      }
       await continuePhase(ctx, job);
-    } else {
-      await continuePhase(ctx, job, undefined, 1000);
+      return;
     }
-    return;
   }
   await moveToPhase(ctx, job, 'clear_active_user_refs');
 }

@@ -1,0 +1,24 @@
+diff --git a/dist/browser/h3-js.es.js b/dist/browser/h3-js.es.js
+--- a/dist/browser/h3-js.es.js
++++ b/dist/browser/h3-js.es.js
+@@ -281,7 +281,7 @@
+   }
+   var DYNAMIC_BASE = 5271296,
+     DYNAMICTOP_PTR = 28384;
+-  var INITIAL_TOTAL_MEMORY = Module["TOTAL_MEMORY"] || 33554432;
++  var INITIAL_TOTAL_MEMORY = Module["TOTAL_MEMORY"] || 16777216;
+   if (Module["buffer"]) {
+     buffer = Module["buffer"];
+   } else {
+diff --git a/dist/browser/h3-js.js b/dist/browser/h3-js.js
+--- a/dist/browser/h3-js.js
++++ b/dist/browser/h3-js.js
+@@ -281,7 +281,7 @@
+   }
+   var DYNAMIC_BASE = 5271296,
+     DYNAMICTOP_PTR = 28384;
+-  var INITIAL_TOTAL_MEMORY = Module["TOTAL_MEMORY"] || 33554432;
++  var INITIAL_TOTAL_MEMORY = Module["TOTAL_MEMORY"] || 16777216;
+   if (Module["buffer"]) {
+     buffer = Module["buffer"];
+   } else {

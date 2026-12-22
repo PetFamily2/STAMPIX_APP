@@ -48,7 +48,7 @@ function normalizeSupportMessage(value: string) {
 }
 
 function requireAdmin(user: Doc<'users'>) {
-  if (user.isAdmin !== true) {
+  if (user.isAdmin !== true || user.isActive !== true) {
     throw new Error('NOT_AUTHORIZED');
   }
 }

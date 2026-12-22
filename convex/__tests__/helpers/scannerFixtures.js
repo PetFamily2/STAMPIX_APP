@@ -8,6 +8,10 @@ class FakeQuery {
   withIndex(_indexName, builder) {
     const conditions = [];
     const q = {
+      lte: (field, value) => {
+        this.predicates.push((doc) => doc[field] <= value);
+        return q;
+      },
       eq: (field, value) => {
         conditions.push({ field, value });
         return q;
@@ -58,7 +62,9 @@ class FakeQuery {
     );
   }
 
-  order() { return this; }
+  order() {
+    return this;
+  }
 
   async first() {
     if (
@@ -109,7 +115,9 @@ class FakeDb {
     return this.tables[tableName];
   }
 
-  normalizeId(table, id) { return this.rows(table).some((row) => row._id === id) ? id : null; }
+  normalizeId(table, id) {
+    return this.rows(table).some((row) => row._id === id) ? id : null;
+  }
 
   async get(id) {
     for (const tableName of Object.keys(this.tables)) {

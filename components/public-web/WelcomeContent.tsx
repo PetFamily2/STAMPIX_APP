@@ -1,4 +1,4 @@
-import type { MouseEvent } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 
 /** Public copy only. The exported document and client route share this markup. */
 export const welcomeStyles = `
@@ -11,22 +11,27 @@ export const welcomeStyles = `
 
 type Props = {
   manualQa?: boolean;
+  afterEntry?: ReactNode;
   onNavigate?: (
     event: MouseEvent<HTMLAnchorElement>,
-    href: '/sign-in' | '/sign-up' | '/preview-qa'
+    href: '/sign-up-email' | '/sign-up' | '/preview-qa'
   ) => void;
 };
 
-export function WelcomeContent({ onNavigate, manualQa = false }: Props) {
+export function WelcomeContent({
+  onNavigate,
+  manualQa = false,
+  afterEntry,
+}: Props) {
   return (
     <>
       <style>{welcomeStyles}</style>
       <main className="public-welcome" data-public-welcome="true">
         <a
           className="back"
-          href="/sign-in"
+          href="/sign-up"
           aria-label="חזרה לכניסה"
-          onClick={(event) => onNavigate?.(event, '/sign-in')}
+          onClick={(event) => onNavigate?.(event, '/sign-up')}
         >
           חזרה
         </a>
@@ -95,13 +100,14 @@ export function WelcomeContent({ onNavigate, manualQa = false }: Props) {
           <div className="entry">
             <span>יש לכם כבר אימייל?</span>
             <a
-              href="/sign-in"
-              onClick={(event) => onNavigate?.(event, '/sign-in')}
+              href="/sign-up-email"
+              onClick={(event) => onNavigate?.(event, '/sign-up-email')}
             >
               כניסה או הרשמה באימייל
             </a>
           </div>
         </nav>
+        {afterEntry}
       </main>
     </>
   );

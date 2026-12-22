@@ -3,8 +3,8 @@ import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import {
   internalMutation,
-  mutation,
   type MutationCtx,
+  mutation,
   type QueryCtx,
   query,
 } from './_generated/server';
@@ -33,6 +33,7 @@ import {
   generateOpaqueToken,
   generatePublicId,
 } from './lib/ids';
+import { assertRegistrationOpen } from './lib/registration';
 import { markSmartManagerDirty } from './lib/smartManagerDirty';
 import { sendPushNotificationToUser } from './pushNotifications';
 import {
@@ -697,6 +698,7 @@ export async function createBusinessForOwner(
   ctx: any,
   input: BusinessCreationInput
 ) {
+  assertRegistrationOpen();
   const now = input.now ?? Date.now();
   await assertMvpAdditionalBusinessCreationAllowed(ctx, input.ownerUserId, {
     allowAdditional: input.allowAdditional === true,
@@ -2005,9 +2007,6 @@ export function computeBusinessProfileCompletion(business: {
   if ((onboardingSnapshot?.usageAreas?.length ?? 0) === 0) {
     missingFields.push('usageAreas');
   }
-  if (!researchWasMinimized && !onboardingSnapshot?.ownerAgeRange) {
-    missingFields.push('ownerAgeRange');
-  }
   if (!researchWasMinimized && !onboardingSnapshot?.businessExample) {
     missingFields.push('businessExample');
   }
@@ -3210,7 +3209,8 @@ export const listPendingStaffInvites = query({
     const populated = await Promise.all(
       visibleInvites.map(
         async (invite: any): Promise<TeamPendingInviteView> => {
-          const targetUserId = invite.linkRequestedUserId ?? invite.invitedUserId;
+          const targetUserId =
+            invite.linkRequestedUserId ?? invite.invitedUserId;
           const invitedUser = targetUserId
             ? ((await ctx.db.get(targetUserId)) as Doc<'users'> | null)
             : null;
@@ -3221,7 +3221,9 @@ export const listPendingStaffInvites = query({
             inviteId: invite._id,
             businessId: invite.businessId,
             ...(invite.linkInvite ? { linkInvite: true } : {}),
-            ...(invite.linkRequestedUserId ? { linkRequestedUserId: invite.linkRequestedUserId } : {}),
+            ...(invite.linkRequestedUserId
+              ? { linkRequestedUserId: invite.linkRequestedUserId }
+              : {}),
             invitedEmail: invite.linkInvite ? '' : invite.invitedEmail,
             invitedUserId: invite.invitedUserId ?? null,
             invitedDisplayName: invite.linkInvite
@@ -3230,7 +3232,7 @@ export const listPendingStaffInvites = query({
             invitedPhone: invitedUser?.phone ?? null,
             invitedResolvedEmail: invite.linkInvite
               ? null
-              : invitedUser?.email ?? invite.invitedEmail ?? null,
+              : (invitedUser?.email ?? invite.invitedEmail ?? null),
             invitedByUserId: invite.invitedByUserId,
             invitedByDisplayName: resolveUserDisplayName(inviter),
             targetRole: resolveInviteTargetRole(invite),
@@ -3963,8 +3965,10 @@ export const createStaffLinkInvite = mutation({
     role: v.union(v.literal('manager'), v.literal('staff')),
   },
   handler: async (ctx, { businessId, role }) => {
-    const { actor, staffRole } =
-      await requireActorCanManageTeamForBusiness(ctx, businessId);
+    const { actor, staffRole } = await requireActorCanManageTeamForBusiness(
+      ctx,
+      businessId
+    );
     await requireActiveBusiness(ctx, businessId);
     await requireTeamFeatureEnabled(ctx, businessId);
     requireActorCanInviteRole(staffRole, role);
@@ -4042,7 +4046,8 @@ export const requestStaffLinkInvite = mutation({
     if (invite.status !== 'pending' || invite.expiresAt <= now) {
       throw new Error('INVITE_NOT_PENDING');
     }
-    if (invite.invitedByUserId === user._id) throw new Error('CANNOT_INVITE_SELF');
+    if (invite.invitedByUserId === user._id)
+      throw new Error('CANNOT_INVITE_SELF');
     if (invite.linkRequestedUserId && invite.linkRequestedUserId !== user._id) {
       throw new Error('INVITE_NOT_PENDING');
     }
@@ -4052,7 +4057,10 @@ export const requestStaffLinkInvite = mutation({
         q.eq('businessId', invite.businessId).eq('userId', user._id)
       )
       .first();
-    if (staff && (staff.staffRole === 'owner' || resolveStaffStatus(staff) !== 'removed')) {
+    if (
+      staff &&
+      (staff.staffRole === 'owner' || resolveStaffStatus(staff) !== 'removed')
+    ) {
       throw new Error('ALREADY_STAFF');
     }
     if (invite.linkRequestedUserId !== user._id) {
@@ -4062,9 +4070,16 @@ export const requestStaffLinkInvite = mutation({
           q.eq('businessId', invite.businessId).eq('status', 'pending')
         )
         .collect();
-      if (pending.some((row) => row._id !== invite._id && row.expiresAt > now &&
-        (row.linkRequestedUserId === user._id || row.invitedUserId === user._id ||
-          (!!user.email && row.invitedEmail === user.email.toLowerCase())))) {
+      if (
+        pending.some(
+          (row) =>
+            row._id !== invite._id &&
+            row.expiresAt > now &&
+            (row.linkRequestedUserId === user._id ||
+              row.invitedUserId === user._id ||
+              (!!user.email && row.invitedEmail === user.email.toLowerCase()))
+        )
+      ) {
         throw new Error('INVITE_ALREADY_PENDING');
       }
       await ctx.db.patch(invite._id, { linkRequestedUserId: user._id });
@@ -4080,15 +4095,22 @@ export const approveStaffLinkInvite = mutation({
     expectedUserId: v.id('users'),
   },
   handler: async (ctx, { businessId, inviteId, expectedUserId }) => {
-    const { actor, staffRole } =
-      await requireActorCanManageTeamForBusiness(ctx, businessId);
+    const { actor, staffRole } = await requireActorCanManageTeamForBusiness(
+      ctx,
+      businessId
+    );
     await requireActiveBusiness(ctx, businessId);
     await requireTeamFeatureEnabled(ctx, businessId);
     const now = Date.now();
     const invite = await ctx.db.get(inviteId);
-    if (!invite || invite.businessId !== businessId || !invite.linkInvite ||
-        invite.status !== 'pending' || invite.expiresAt <= now ||
-        invite.linkRequestedUserId !== expectedUserId) {
+    if (
+      !invite ||
+      invite.businessId !== businessId ||
+      !invite.linkInvite ||
+      invite.status !== 'pending' ||
+      invite.expiresAt <= now ||
+      invite.linkRequestedUserId !== expectedUserId
+    ) {
       throw new Error('INVITE_NOT_PENDING');
     }
     requireActorCanInviteRole(staffRole, resolveInviteTargetRole(invite));

@@ -4,7 +4,6 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { type ComponentProps, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Modal,
   Platform,
   Text as RNText,
@@ -36,6 +35,7 @@ function TextInput(props: ComponentProps<typeof RNTextInput>) {
     />
   );
 }
+
 import { useBusinessWebUnsavedChanges } from '@/components/business-web/BusinessWebRouteContext';
 import { LoyaltyCardClassic } from '@/components/loyalty/LoyaltyCardClassic';
 import { LoyaltyThemePalette } from '@/components/loyalty/LoyaltyThemePalette';
@@ -211,11 +211,7 @@ export function ClassicCardWizard() {
   };
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      className="flex-1 bg-[#F3F5F9]"
-      style={{ flex: 1 }}
-    >
+    <View className="flex-1 bg-[#F3F5F9]" style={{ flex: 1 }}>
       <View
         style={{
           width: '100%',
@@ -502,7 +498,7 @@ export function ClassicCardWizard() {
           )}
         </View>
       </EditorStickyFooter>
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 

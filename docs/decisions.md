@@ -1,8 +1,15 @@
 ﻿# Architectural Decisions
 
-Last synced: 2026-09-30
+Last synced: 2026-12-07
 
-## Decision: Native apps do not sell subscriptions
+## Decision: StampAix ships as Web/PWA only
+- Date: 2026-12-07
+- Decision: Ship a browser application with Web installation only; no native app builds, app-store submissions, or storefront purchase flows.
+- Keep browser installation, camera, offline, notifications and Web sign-in. An Expo or React Native Web dependency can remain when required by the Web build.
+- The release candidate uses SUMIT as the active Web billing path. This does not enable commercial checkout before its acceptance gates. RevenueCat client and callback flow are retired; retained legacy identifiers are historical compatibility, not a live integration.
+- This entry supersedes earlier native and RevenueCat rollback decisions. It does not authorize deleting billing or customer records.
+
+## Historical decision (superseded): Native apps do not sell subscriptions
 - Date: 2026-09-30
 - Decision: iOS and Android ship as a consumption and companion app. Business Web is the only launch purchase surface, through SUMIT. Convex remains the entitlement authority.
 - Rationale: Store policy for this launch keeps subscription purchase out of the native binary.
@@ -72,7 +79,7 @@ Last synced: 2026-09-30
   - `SCAN_TOKEN_SECRET` is mandatory.
   - Scanner UI must call resolve first, then stamp/redeem mutations.
 
-## Decision: RevenueCat integration must fail safe in dev
+## Historical decision (superseded): RevenueCat integration must fail safe in dev
 - Date: 2025-12-29
 - Decision: Use centralized RevenueCat context with preview behavior when payments are disabled or unconfigured.
 - Rationale: Keep local/dev usable without live billing setup.

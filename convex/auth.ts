@@ -8,6 +8,7 @@ import { manualQaPasswordProfile } from '../lib/auth/manualQaPolicy';
 import type { Id } from './_generated/dataModel';
 import { mutation, query } from './_generated/server';
 import { normalizeEmailAddress } from './lib/email';
+import { assertRegistrationOpen } from './lib/registration';
 import { generateNumericCode } from './lib/secureRandom';
 import { normalizeSignInEmail } from './lib/signInEmail';
 import { linkVerifiedEmailOtpToExistingOAuthUser } from './lib/verifiedEmailAccountLink';
@@ -24,12 +25,6 @@ import {
   upsertProviderRevocationCredential,
 } from './providerCredentials';
 
-const AUTH_REDIRECT_APP_PREFIXES = ['stampaix://'] as const;
-const AUTH_REDIRECT_EXPO_DEV_PREFIXES = [
-  'exp://',
-  'exps://',
-  'https://auth.expo.io/',
-] as const;
 const WEB_OAUTH_CALLBACK_PATH = '/oauth-callback';
 const WEB_OAUTH_PRODUCTION_ORIGIN = 'https://business.stampaix.com';
 const WEB_OAUTH_DEVELOPMENT_ORIGIN = 'http://localhost:8081';
@@ -374,6 +369,7 @@ async function linkIdentityToUser(
   const fullName =
     input.fullName ?? joinNameParts(firstName, lastName) ?? 'User';
 
+  assertRegistrationOpen();
   const userId = await ctx.db.insert('users', {
     externalId: `${input.provider}:${input.providerUserId}`,
     email: input.email ?? undefined,
@@ -441,26 +437,6 @@ export function assertProductionAuthLogLevelSafe(
   }
 }
 
-export function isAllowedAuthAppRedirect(
-  redirectTo: string,
-  env: Partial<Record<string, string | undefined>> = process.env
-) {
-  const isAppDeepLink = AUTH_REDIRECT_APP_PREFIXES.some((prefix) =>
-    redirectTo.startsWith(prefix)
-  );
-  if (isAppDeepLink) {
-    return true;
-  }
-
-  if (isProductionRuntime(env)) {
-    return false;
-  }
-
-  return AUTH_REDIRECT_EXPO_DEV_PREFIXES.some((prefix) =>
-    redirectTo.startsWith(prefix)
-  );
-}
-
 function isAllowedWebOAuthCallback(
   redirectTo: string,
   env: Partial<Record<string, string | undefined>>
@@ -503,10 +479,6 @@ export function resolveAuthRedirectUrl(
   redirectTo: string,
   env: Partial<Record<string, string | undefined>> = process.env
 ): string {
-  if (isAllowedAuthAppRedirect(redirectTo, env)) {
-    return redirectTo;
-  }
-
   if (isAllowedWebOAuthCallback(redirectTo, env)) {
     return redirectTo;
   }

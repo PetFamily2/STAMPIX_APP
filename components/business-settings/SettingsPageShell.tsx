@@ -1,11 +1,5 @@
 import type { ReactNode, RefObject } from 'react';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  View,
-} from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import {
   SafeAreaView,
   useSafeAreaInsets,
@@ -65,13 +59,10 @@ export function SettingsPageShell({
   return (
     <SafeAreaView style={styles.safe} edges={[]}>
       {keyboardAware ? (
-        <KeyboardAvoidingView
-          style={styles.flex}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        >
+        <View style={styles.flex}>
           {content}
           {footerContent}
-        </KeyboardAvoidingView>
+        </View>
       ) : (
         <>
           {content}

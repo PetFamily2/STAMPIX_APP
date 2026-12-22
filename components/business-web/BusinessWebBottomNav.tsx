@@ -1,6 +1,5 @@
 import type { Href } from 'expo-router';
 import {
-  ChartNoAxesCombined,
   Ellipsis,
   Gift,
   Handshake,
@@ -30,9 +29,7 @@ export const businessWebNavIcons: Record<BusinessWebNavKey, LucideIcon> = {
   customers: Users,
   loyalty: Gift,
   team: UserRoundCog,
-  analytics: ChartNoAxesCombined,
   billing: ReceiptText,
-  campaigns: Gift,
   referrals: Handshake,
   inbox: ReceiptText,
   scanner: QrCode,

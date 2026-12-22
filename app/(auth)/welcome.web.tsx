@@ -21,6 +21,7 @@ export default function WebWelcomeScreen() {
           completeStep();
           return;
         }
+        if (href === '/sign-up-email') return;
         event.preventDefault();
         router.push(href);
       }}

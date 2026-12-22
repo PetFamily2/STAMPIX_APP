@@ -1,7 +1,7 @@
-import { useConvex, useMutation } from 'convex/react';
+import { useConvex, useMutation, useQuery } from 'convex/react';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Text, TextInput, View } from 'react-native';
+import { Platform, Text, TextInput, View } from 'react-native';
 import {
   SafeAreaView,
   useSafeAreaInsets,
@@ -28,6 +28,11 @@ import {
   CUSTOMER_BACK_FALLBACKS,
   CUSTOMER_BUSINESS_PATHNAME,
 } from '@/lib/navigation/customerRoutes';
+import { BUSINESS_ONBOARDING_ROUTES } from '@/lib/onboarding/businessOnboardingFlow';
+import {
+  parseCanonicalWebReferral,
+  storeCanonicalWebReferral,
+} from '@/lib/onboarding/canonicalWebReferral';
 import { selfStart } from '@/lib/rtl';
 
 const TEXT = {
@@ -66,7 +71,36 @@ function getFriendlyError(error: unknown) {
 export default function JoinScreen() {
   const insets = useSafeAreaInsets();
   const convex = useConvex();
-  const { user } = useUser();
+  const { user, sessionContext } = useUser();
+  const userId = user?._id;
+  const currentUserId = useRef(userId);
+  currentUserId.current = userId;
+  const [canonicalOffer, setCanonicalOffer] = useState<{
+    userId: string;
+    code: string;
+  } | null>(null);
+  const canonicalCode =
+    canonicalOffer?.userId === userId ? canonicalOffer?.code : undefined;
+  const canStartBusiness =
+    userId !== undefined &&
+    sessionContext != null &&
+    sessionContext.user._id === userId &&
+    sessionContext.user.customerOnboardedAt != null &&
+    sessionContext.user.businessOnboardedAt == null &&
+    sessionContext.activeMode === 'customer' &&
+    sessionContext.businesses.length === 0;
+  const draft = useQuery(
+    api.onboarding.getMyBusinessOnboardingDraft,
+    canonicalCode && canStartBusiness ? { flow: 'default' } : 'skip'
+  );
+  const canonicalLookup = useQuery(
+    api.businessReferralEngine.resolvePublicBusinessReferralCode,
+    canonicalCode ? { code: canonicalCode } : 'skip'
+  );
+  const [startingCanonical, setStartingCanonical] = useState(false);
+  const canonicalStartLocked = useRef(false);
+  const canonicalReady =
+    canStartBusiness && draft === null && canonicalLookup?.status === 'valid';
   const openCustomerReferralLink = useMutation(
     api.referrals.openCustomerReferralLink
   );
@@ -227,6 +261,55 @@ export default function JoinScreen() {
     [busy, openBusinessReferralLink]
   );
 
+  const offerCanonicalBusinessJoin = useCallback(
+    (code: string, source?: string) => {
+      if (Platform.OS !== 'web' || source !== 'web-b2b') return false;
+      const validated = parseCanonicalWebReferral(code);
+      if (!validated || !userId) {
+        setFeedback({ type: 'error', message: 'קישור ההזמנה לעסק אינו תקין.' });
+      } else {
+        setCanonicalOffer({ userId, code: validated });
+      }
+      void clearPendingJoin().catch(() => {});
+      return true;
+    },
+    [userId]
+  );
+
+  const startCanonicalBusinessJoin = async () => {
+    if (
+      !userId ||
+      !canonicalCode ||
+      !canonicalReady ||
+      canonicalStartLocked.current
+    )
+      return;
+    canonicalStartLocked.current = true;
+    setStartingCanonical(true);
+    try {
+      const result = await convex.query(
+        api.businessReferralEngine.resolvePublicBusinessReferralCode,
+        { code: canonicalCode }
+      );
+      if (currentUserId.current !== userId) return;
+      if (
+        result.status !== 'valid' ||
+        !storeCanonicalWebReferral(userId, canonicalCode)
+      ) {
+        setFeedback({ type: 'error', message: 'לא ניתן להמשיך מההזמנה כרגע.' });
+        return;
+      }
+      // Enter the existing role screen. It owns the authenticated draft
+      // mutation; this referral path does not opt into any new route access.
+      router.push(BUSINESS_ONBOARDING_ROUTES.role);
+    } catch {
+      setFeedback({ type: 'error', message: 'לא ניתן להמשיך מההזמנה כרגע.' });
+    } finally {
+      canonicalStartLocked.current = false;
+      setStartingCanonical(false);
+    }
+  };
+
   // Auto-join from deep link URL params or deferred join
   useEffect(() => {
     if (deepLinkProcessedRef.current) return;
@@ -253,7 +336,8 @@ export default function JoinScreen() {
 
     if (bref) {
       deepLinkProcessedRef.current = true;
-      void doBusinessReferralJoin(bref);
+      if (!offerCanonicalBusinessJoin(bref, src))
+        void doBusinessReferralJoin(bref);
       return;
     }
 
@@ -277,7 +361,9 @@ export default function JoinScreen() {
           return;
         }
         if (pending.bref) {
-          void doBusinessReferralJoin(pending.bref);
+          if (!offerCanonicalBusinessJoin(pending.bref, pending.src)) {
+            void doBusinessReferralJoin(pending.bref);
+          }
         }
       }
     })();
@@ -291,6 +377,7 @@ export default function JoinScreen() {
     doJoin,
     doCustomerReferralJoin,
     doBusinessReferralJoin,
+    offerCanonicalBusinessJoin,
   ]);
 
   const handleScan = useCallback(
@@ -329,6 +416,50 @@ export default function JoinScreen() {
     setScannerResetKey((prev) => prev + 1);
     setFeedback(null);
   };
+
+  if (canonicalCode) {
+    const label = startingCanonical ? 'בודקים את ההזמנה' : 'להרשמת עסק חדש';
+    return (
+      <SafeAreaView
+        style={{ flex: 1, backgroundColor: '#E9F0FF', ...webPage }}
+        edges={['top']}
+      >
+        <StandaloneBackTitleHeader
+          title="הזמנה לעסק"
+          onBackPress={() => safeBack(CUSTOMER_BACK_FALLBACKS.join)}
+        >
+          <Text style={{ textAlign: 'right', ...webTitle }}>
+            {canonicalLookup === undefined
+              ? 'בודקים את קישור ההזמנה.'
+              : canonicalLookup.status !== 'valid'
+                ? 'קישור ההזמנה אינו בתוקף.'
+                : sessionContext == null ||
+                    (canStartBusiness && draft === undefined)
+                  ? 'מכינים את מסלול ההצטרפות.'
+                  : canonicalReady
+                    ? 'אפשר להמשיך למסלול הרגיל לפתיחת עסק חדש.'
+                    : 'ההזמנה זמינה לפתיחת עסק חדש בחשבון שאין בו עסק או טיוטה.'}
+          </Text>
+          {feedback ? (
+            <Text accessibilityRole="alert">{feedback.message}</Text>
+          ) : null}
+          {canonicalReady ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: startingCanonical }}
+              disabled={startingCanonical}
+              onPress={() => void startCanonicalBusinessJoin()}
+              style={{ alignSelf: selfStart, padding: 14, ...webAccentFill }}
+            >
+              <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>
+                {label}
+              </Text>
+            </Pressable>
+          ) : null}
+        </StandaloneBackTitleHeader>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView

@@ -141,3 +141,39 @@ native purchase-steering reminder is introduced by this foundation.
 
 Never paste API keys into source, client environment variables, tests, logs, or
 browser responses.
+
+## Production preflight and assisted checkout
+
+`sumitBilling:getSUMITProductionReadiness` is a read-only, system-admin-only
+diagnostic. It checks the commercial return origin, configuration presence, six
+distinct provider products and hosted pages, and displays canonical prices and
+monthly/annual cadence. It cannot enable payments or issue a payment link.
+A successful diagnostic is not a provider acceptance test.
+
+Before introducing a LIVE execution path or sharing an assisted payment link:
+
+1. In the separate commercial organization, verify the active card terminal is
+   authorized for recurring charges. Configure the six rows exactly as reported
+   by the diagnostic. Each annual page must take the full yearly price at
+   signup and use a 12-month period. Set the documented return URLs and ensure
+   server-side verification succeeds against the same organization.
+2. Confirm provider-side one-time use or idempotency for a checkout reference,
+   including two concurrent submissions, browser retry after response loss,
+   and the same hosted URL reopened after expiration. SUMIT's developer
+   documentation presents `externalidentifier` as correlation and describes
+   the redirect. It does not document that it deduplicates charges or makes a
+   catalog URL expire. StampAix's database deduplication prevents duplicate
+   entitlement processing, not duplicate collection at the payment provider.
+3. For an assisted flow, issue an expiring StampAix handoff to the authorized
+   business owner, rather than a reusable direct provider URL. The owner should
+   sign in, confirm the plan and terms, and enter payment details on SUMIT only.
+   Record the initiating operator and outcome without storing card data. Do not
+   ship assisted links until the provider replay test above passes.
+4. Exercise signed-in owner checkout, return/reconciliation and matching
+   activation in a separate eligible test business. Show no provider approval
+   or captured card data in the browser payload. Obtain explicit authorization
+   before the first true charge, then confirm transaction, subscription, and
+   receipt evidence before opening public signup.
+
+Official reference: [SUMIT hosted page developer options](https://help.sumit.co.il/he/articles/5836159)
+and [SUMIT recurring hosted payment pages](https://help.sumit.co.il/he/articles/5835372).

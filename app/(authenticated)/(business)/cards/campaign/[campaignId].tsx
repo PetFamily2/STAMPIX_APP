@@ -5,7 +5,6 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Platform,
   ScrollView,
   TextInput,
@@ -1643,12 +1642,7 @@ export default function CampaignDraftEditorScreen() {
 
   return (
     <SafeAreaView className={webClassName('flex-1 bg-[#E9F0FF]')} edges={[]}>
-      <KeyboardAvoidingView
-        className="flex-1"
-        behavior={
-          isWeb ? undefined : Platform.OS === 'ios' ? 'padding' : 'height'
-        }
-      >
+      <View className="flex-1">
         <ScrollView
           ref={guideScrollRef}
           stickyHeaderIndices={[0]}
@@ -2314,7 +2308,7 @@ export default function CampaignDraftEditorScreen() {
             />
           </View>
         </EditorStickyFooter>
-      </KeyboardAvoidingView>
+      </View>
       <GuidedActionScreenOverlay
         activeBusinessId={activeBusinessId}
         routeKey="campaign-detail"

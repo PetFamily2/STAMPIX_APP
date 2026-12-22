@@ -196,7 +196,7 @@ export const submitExternalRequestInternal = internalMutation({
 
 async function requireAdmin(ctx: any) {
   const user = await requireCurrentUser(ctx);
-  if (user.isAdmin !== true) {
+  if (user.isAdmin !== true || user.isActive !== true) {
     throw new Error('NOT_AUTHORIZED');
   }
   return user;

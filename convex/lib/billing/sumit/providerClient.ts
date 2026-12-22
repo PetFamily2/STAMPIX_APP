@@ -181,6 +181,41 @@ export async function fetchSumitPayment(args: {
   return payment;
 }
 
+export async function completeSumitReceiptFromDetail(args: {
+  config: SumitConfig;
+  payment: NormalizedSumitPayment;
+  transport?: SumitTransport;
+}): Promise<{ payment: NormalizedSumitPayment; result: string }> {
+  const { payment } = args;
+  if (!payment.validPayment || payment.documentId) {
+    return { payment, result: 'not_needed' };
+  }
+  try {
+    const detail = await fetchSumitPayment({
+      config: args.config,
+      paymentId: payment.paymentId,
+      transport: args.transport,
+    });
+    if (
+      !detail.validPayment ||
+      detail.customerId !== payment.customerId ||
+      detail.externalIdentifier !== payment.externalIdentifier ||
+      detail.occurredAt !== payment.occurredAt ||
+      detail.amount !== payment.amount ||
+      detail.currency !== payment.currency
+    )
+      return { payment, result: 'detail_mismatch' };
+    if (!detail.documentId)
+      return { payment, result: 'detail_missing_document' };
+    return {
+      payment: { ...payment, documentId: detail.documentId },
+      result: 'detail_matched',
+    };
+  } catch {
+    return { payment, result: 'detail_unavailable' };
+  }
+}
+
 export async function fetchSumitRecurringItems(args: {
   config: SumitConfig;
   customerId: string;
@@ -235,7 +270,11 @@ export async function completeSumitCheckoutPaymentEvidence(args: {
         listed.documentId === payment.documentId)
   );
   return matches.length === 1
-    ? { ...payment, recurringIds: matches[0].recurringIds }
+    ? {
+        ...payment,
+        recurringIds: matches[0].recurringIds,
+        documentId: payment.documentId ?? matches[0].documentId,
+      }
     : payment;
 }
 
@@ -299,6 +338,23 @@ export type SumitRecurringComparison = {
   snapshot: NormalizedSumitRecurringItem | null;
 };
 
+export function classifySumitSweepResult(result: {
+  ok: boolean;
+  code?: string;
+  discrepancies?: string[];
+}) {
+  if (result.ok !== true) {
+    return {
+      ok: false,
+      code: result.code ?? 'SUMIT_RECONCILIATION_FAILED',
+    };
+  }
+  if (result.discrepancies?.includes('multiple_active_recurring_same_product')) {
+    return { ok: false, code: 'SUMIT_MULTIPLE_ACTIVE_RECURRING_SAME_PRODUCT' };
+  }
+  return { ok: true, code: null };
+}
+
 export function compareSumitRecurringSnapshot(args: {
   provider: string | null;
   recurringId: string | null;
@@ -315,6 +371,19 @@ export function compareSumitRecurringSnapshot(args: {
   if (!args.recurringId) {
     discrepancies.push('missing_provider_subscription');
     return { discrepancies, observations, snapshot: null };
+  }
+  // Customer-level signal only. Another business may share the payer.
+  const activeIds = new Set(
+    args.items
+      .filter(
+        (item) =>
+          item.status === 'Active' &&
+          item.providerProductId === args.expectedProductId
+      )
+      .map((item) => item.recurringId)
+  );
+  if (activeIds.size > 1) {
+    discrepancies.push('multiple_active_recurring_same_product');
   }
   const matches = args.items.filter(
     (item) => item.recurringId === args.recurringId

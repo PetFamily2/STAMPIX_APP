@@ -16,7 +16,7 @@ function fixture(options = {}) {
   const businesses = options.businesses ?? [OLD];
   const seen = [];
   const records = {
-    admin: { isAdmin: true },
+    admin: { isAdmin: true, isActive: true },
     manager: { role: 'manager', isAdmin: false },
     'business-owner': { email: 'owner@example.test' },
   };

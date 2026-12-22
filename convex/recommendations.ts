@@ -21,6 +21,7 @@ import {
   classifyCampaignState,
 } from './lib/campaignState';
 import { getRetentionThresholdsForBusiness } from './lib/customerIntelligence';
+import { getConfiguredWinbackCoverage } from './lib/recommendationCampaignCoverage';
 import type {
   BusinessRecommendation,
   RecommendationCatalogInput,
@@ -33,7 +34,6 @@ import {
   getRecommendationAccessDecision,
   RECOMMENDATION_GUIDE_IDS,
 } from './lib/recommendationCatalog';
-import { getConfiguredWinbackCoverage } from './lib/recommendationCampaignCoverage';
 import { isRecommendationCompletionSatisfied } from './lib/recommendationGuideCompletion';
 import {
   getSmartManagerInteractionPolicy,
@@ -450,21 +450,23 @@ export function buildCustomerSegmentFacts(args: {
   const atRiskLastVisitByCustomer = new Map<string, number>();
   for (const [customerId, timestamps] of stampHistoryByCustomer) {
     if (isCustomerAtRiskForReferenceNow(timestamps, args.now)) {
-      atRiskLastVisitByCustomer.set(customerId, timestamps.reduce(
-        (latest, timestamp) => Math.max(latest, timestamp), 0
-      ));
+      atRiskLastVisitByCustomer.set(
+        customerId,
+        timestamps.reduce((latest, timestamp) => Math.max(latest, timestamp), 0)
+      );
     }
   }
-  const coverage = args.campaigns === undefined
-    ? null
-    : getConfiguredWinbackCoverage({
-        businessId: String(args.business._id),
-        now: args.now,
-        campaigns: args.campaigns,
-        activeProgramIds: new Set(activeProgramById.keys()),
-        activeMemberships,
-        atRiskLastVisitByCustomer,
-      });
+  const coverage =
+    args.campaigns === undefined
+      ? null
+      : getConfiguredWinbackCoverage({
+          businessId: String(args.business._id),
+          now: args.now,
+          campaigns: args.campaigns,
+          activeProgramIds: new Set(activeProgramById.keys()),
+          activeMemberships,
+          atRiskLastVisitByCustomer,
+        });
   const inactive =
     repeatVisitEvidenceCount > 0
       ? knownFact(
@@ -912,7 +914,11 @@ async function loadVisibleRecommendationResponse(
   for (const interaction of interactions) {
     // Completed/invalidated sessions are audit history, not permanent dismissals.
     // The same business condition can genuinely recur after a later change.
-    if (interaction.interactionState === 'completed' || interaction.interactionState === 'invalidated') continue;
+    if (
+      interaction.interactionState === 'completed' ||
+      interaction.interactionState === 'invalidated'
+    )
+      continue;
     if (
       interaction.hiddenUntil !== undefined &&
       interaction.hiddenUntil <= generatedAt
@@ -1449,7 +1455,9 @@ async function evaluateRecommendationGuide(
     profileComplete:
       values.businessProfile.state === 'known'
         ? values.businessProfile.value.isComplete ||
-          values.businessProfile.value.missingFieldIds.every((id) => id === 'address')
+          values.businessProfile.value.missingFieldIds.every(
+            (id) => id === 'address'
+          )
         : undefined,
     activeProgramCount:
       values.programs.state === 'known'
@@ -1465,8 +1473,10 @@ async function evaluateRecommendationGuide(
         : undefined,
     inactiveActionCovered:
       values.customerLifecycleSegments.inactive.state === 'known' &&
-      values.customerLifecycleSegments.inactive.value.activeWinbackConfigured === true &&
-      (values.customerLifecycleSegments.inactive.value.activeWinbackCoveredCount ?? -1) >=
+      values.customerLifecycleSegments.inactive.value
+        .activeWinbackConfigured === true &&
+      (values.customerLifecycleSegments.inactive.value
+        .activeWinbackCoveredCount ?? -1) >=
         values.customerLifecycleSegments.inactive.value.count,
     nearRewardCustomerCount:
       values.customerLifecycleSegments.nearReward.state === 'known'

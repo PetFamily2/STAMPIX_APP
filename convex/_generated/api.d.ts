@@ -69,7 +69,6 @@ import type * as lib_redemptionReceipts from "../lib/redemptionReceipts.js";
 import type * as lib_referrals_billingHook from "../lib/referrals/billingHook.js";
 import type * as lib_referrals_copy from "../lib/referrals/copy.js";
 import type * as lib_referrals_qualification from "../lib/referrals/qualification.js";
-import type * as lib_referrals_redemptionProvider from "../lib/referrals/redemptionProvider.js";
 import type * as lib_runRegisteredHandler from "../lib/runRegisteredHandler.js";
 import type * as lib_secureRandom from "../lib/secureRandom.js";
 import type * as lib_signInEmail from "../lib/signInEmail.js";
@@ -204,7 +203,6 @@ declare const fullApi: ApiFromModules<{
   "lib/referrals/billingHook": typeof lib_referrals_billingHook;
   "lib/referrals/copy": typeof lib_referrals_copy;
   "lib/referrals/qualification": typeof lib_referrals_qualification;
-  "lib/referrals/redemptionProvider": typeof lib_referrals_redemptionProvider;
   "lib/runRegisteredHandler": typeof lib_runRegisteredHandler;
   "lib/secureRandom": typeof lib_secureRandom;
   "lib/signInEmail": typeof lib_signInEmail;

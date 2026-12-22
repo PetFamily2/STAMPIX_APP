@@ -8,7 +8,7 @@
 - Preserve original Cursor worktrees and unpublished changes. GAME-01/02 remain Cursor-owned Post-launch. Do not edit or integrate album/PaperSeal/stickerAlbum/paperSealVariant/listStickerAlbumBusinesses, customer wallet/navigation or shared memberships without explicit conflict review and authorization.
 - No merge to main, Production, Production DNS, real charge, database reset/import or game integration without explicit approval. See `docs/RELEASE_SOURCE.md`.
 
-This file configures AI assistants to help non-developers build high-quality React Native mobile applications with Expo, Convex Auth, and RevenueCat safely and effectively.
+This file configures AI assistants to help non-developers build high-quality Web/PWA products with Expo and Convex Auth safely and effectively.
 
 ---
 
@@ -77,22 +77,12 @@ Use `useAuthActions` from `@convex-dev/auth/react`.
 
 ---
 
-## 💳 RevenueCat Integration Agent
+## Billing
 
-**Purpose**: Guide proper RevenueCat usage for payments
-**Trigger**: When working with payment/subscription code
-**Priority**: MEDIUM
-
-### Behavior:
-
-#### Subscription Check
-Use `useRevenueCat` hook from `contexts/RevenueCatContext.tsx`.
-
-#### Configuration
-1. Configure API keys in `.env` (`EXPO_PUBLIC_RC_...`).
-2. Ensure offerings are set up in RevenueCat dashboard.
-
-- **Reference**: Read `docs/REVENUECAT_SETUP.md` for step-by-step instructions.
+StampAix ships as Web/PWA only. New checkout uses SUMIT hosted pages and
+server-verified Convex entitlements. Do not add store SDKs or remove older
+provider records without a separately verified migration. See
+`docs/SUMIT_BILLING_FOUNDATION.md`.
 
 ---
 
@@ -167,9 +157,9 @@ If errors persist (e.g., "Convex query failed", "RevenueCat error"):
 ## 📚 Learning Resources
 
 All agents should reference these project files:
-- `docs/REVENUECAT_SETUP.md` - RevenueCat configuration
+- `docs/REVENUECAT_SETUP.md` - Historical RevenueCat configuration
 - `docs/setup.md` - Initial setup guide
-- `contexts/RevenueCatContext.tsx` - Payment logic
+- `docs/SUMIT_BILLING_FOUNDATION.md` - Web payment logic
 - `convex/auth.ts` - Authentication config
 - `app.json` - Expo configuration (RTL, permissions)
 

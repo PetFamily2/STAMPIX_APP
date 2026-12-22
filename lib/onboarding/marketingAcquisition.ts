@@ -180,7 +180,14 @@ export function clearMarketingAcquisition(userId: string, businessId?: string) {
   const current = getMarketingAcquisition(userId, businessId);
   if (!current) return;
   write(null);
-  if (current.businessId) {
+  // A different tab may have started another checkout since this tab opened.
+  const shared = read(userId);
+  if (
+    current.businessId &&
+    shared?.userId === userId &&
+    shared.businessId === current.businessId &&
+    shared.checkoutId === current.checkoutId
+  ) {
     try {
       window.localStorage.removeItem(`${KEY}:${userId}`);
     } catch {

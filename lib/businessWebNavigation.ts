@@ -26,9 +26,7 @@ export type BusinessWebNavKey =
   | 'customers'
   | 'loyalty'
   | 'team'
-  | 'analytics'
   | 'billing'
-  | 'campaigns'
   | 'referrals'
   | 'inbox'
   | 'scanner'
@@ -52,6 +50,7 @@ const LINKED_ROUTE_PREFIXES: Partial<
     readonly string[]
   >
 > = {
+  [BUSINESS_WEB_ROUTES.customers]: [BUSINESS_WEB_ROUTES.analytics],
   [BUSINESS_WEB_ROUTES.loyalty]: [
     '/business/cards',
     '/business/campaign/',
@@ -119,25 +118,11 @@ export const BUSINESS_WEB_NAV_CATALOG: readonly BusinessWebNavItem[] = [
     access: { type: 'capability', capability: 'manage_team' },
   },
   {
-    key: 'analytics',
-    label: 'ניתוחים',
-    shortLabel: 'ניתוח',
-    href: BUSINESS_WEB_ROUTES.analytics,
-    access: { type: 'capability', capability: 'access_analytics' },
-  },
-  {
     key: 'billing',
     label: 'חיוב וחשבוניות',
     shortLabel: 'חיוב',
     href: BUSINESS_WEB_ROUTES.billing,
     access: { type: 'capability', capability: 'view_billing_state' },
-  },
-  {
-    key: 'campaigns',
-    label: 'קמפיינים',
-    shortLabel: 'קמפיין',
-    href: BUSINESS_WEB_ROUTES.campaigns,
-    access: { type: 'capability', capability: 'access_campaigns' },
   },
   {
     key: 'referrals',
@@ -217,9 +202,6 @@ function canSeeBusinessNavItem(
   scannerEnabled: boolean
 ) {
   if (item.key === 'scanner' && !scannerEnabled) {
-    return false;
-  }
-  if (item.key === 'analytics' || item.key === 'campaigns') {
     return false;
   }
   if (item.key === 'loyalty' && role) {

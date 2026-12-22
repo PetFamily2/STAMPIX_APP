@@ -1,10 +1,10 @@
 import { useMutation, useQuery } from 'convex/react';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { api } from '@/convex/_generated/api';
-import type { Id } from '@/convex/_generated/dataModel';
 import { PwaButton } from '@/components/pwa-ui/PwaButton';
 import { AppText as Text } from '@/components/ui/AppText';
+import { api } from '@/convex/_generated/api';
+import type { Id } from '@/convex/_generated/dataModel';
 import { BUSINESS_WEB_TOKENS as TOKENS } from '@/lib/design/businessWebTokens';
 import { rtlBaseText } from '@/lib/rtl';
 

@@ -20,6 +20,7 @@ export type SumitReturnState =
   | 'pending'
   | 'awaiting_verification'
   | 'reauthentication'
+  | 'unconfirmed'
   | 'failed'
   | 'canceled';
 
@@ -41,17 +42,22 @@ const COPY: Record<SumitReturnState, { title: string; description: string }> = {
   awaiting_verification: {
     title: 'התשלום ממתין לאימות.',
     description:
-      'לא שינינו את מצב המנוי. האימות מול SUMIT יכול להמשיך ברקע. אם כבר שילמתם, אין צורך לשלם שוב.',
+      'האימות מול SUMIT יכול להמשיך ברקע. אם כבר שילמתם, אין צורך לשלם שוב.',
   },
   reauthentication: {
     title: 'נדרשת התחברות מחדש כדי לאמת את התשלום.',
     description:
-      'לא בוצע שינוי במנוי. התחברו שוב, ולאחר מכן חזרו לעמוד הזה כדי להמשיך באימות המאובטח.',
+      'אל תשלמו שוב. התחברו לחשבון שממנו התחלתם את התשלום, ולאחר מכן חזרו לעמוד הזה כדי להמשיך באימות המאובטח.',
+  },
+  unconfirmed: {
+    title: 'צריך לבדוק את מצב המנוי',
+    description:
+      'אין כרגע אישור לתשלום בחשבון הזה. אל תשלמו שוב. ודאו שנכנסתם לחשבון שממנו התחלתם את הרכישה ובדקו את המנוי והחשבוניות של אותו עסק. אם המנוי לא מופיע, פנו לתמיכה.',
   },
   failed: {
     title: 'לא הצלחנו לאמת את התשלום כרגע.',
     description:
-      'לא שינינו את מצב המנוי. אם כבר שילמתם, בדקו שוב את מצב המנוי מאוחר יותר לפני ניסיון תשלום נוסף.',
+      'ייתכן שהתשלום כבר התקבל. אל תשלמו שוב. חזרו לאתר ולחשבון שמהם התחלתם את התשלום ובדקו אם המנוי פעיל.',
   },
   canceled: {
     title: 'התשלום לא הושלם',
@@ -102,7 +108,9 @@ export function SumitReturnSurface({
         {state !== 'verifying' ? (
           <Pressable
             accessibilityLabel={
-              onboardingHref ? 'המשך להקמת העסק' : 'חזרה לחיוב וחשבוניות'
+              state === 'reauthentication'
+                ? 'מעבר להתחברות'
+                : onboardingHref ? 'המשך להקמת העסק' : 'חזרה לחיוב וחשבוניות'
             }
             accessibilityRole="link"
             onPress={() =>

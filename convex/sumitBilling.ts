@@ -9,6 +9,7 @@ import {
   internalQuery,
   type MutationCtx,
   type QueryCtx,
+  query,
 } from './_generated/server';
 import {
   isBusinessPermanentDeletionInProgress,
@@ -26,6 +27,7 @@ import type {
   BusinessPlan,
 } from './lib/billing/productionContract';
 import {
+  getCanonicalSubscriptionPrice,
   isBillingPeriod,
   isBusinessPlan,
   isLogicalSubscriptionProductId,
@@ -34,6 +36,7 @@ import {
   assertSumitCheckoutCanHost,
   buildSumitCheckoutDraft,
   buildSumitHostedCheckoutUrl,
+  SUMIT_CHECKOUT_TTL_MS,
   sumitAmountsMatch,
   toSumitHostedCheckoutClientResult,
 } from './lib/billing/sumit/checkout';
@@ -48,10 +51,13 @@ import {
   mapVerifiedSumitPaymentEvidence,
   mapVerifiedSumitRefund,
 } from './lib/billing/sumit/mapToCanonical';
+import { inspectSumitProductionReadiness } from './lib/billing/sumit/productionPreflight';
 import {
   buildSumitCancelRecurringBody,
+  classifySumitSweepResult,
   compareSumitRecurringSnapshot,
   completeSumitCheckoutPaymentEvidence,
+  completeSumitReceiptFromDetail,
   fetchSumitDocumentMetadata,
   fetchSumitPayment,
   fetchSumitPayments,
@@ -221,6 +227,7 @@ export async function createSUMITCheckoutRecord(
   ) {
     throw new Error('SUMIT_ACTIVE_SUBSCRIPTION_EXISTS');
   }
+  assertTestAccount(billingAccount);
   const draft = buildSumitCheckoutDraft({
     checkoutId: args.checkoutId ?? `su_${generateOpaqueToken(24)}`,
     businessId: business._id,
@@ -236,6 +243,24 @@ export async function createSUMITCheckoutRecord(
   const existing = await getCheckoutIntent(ctx, draft.checkoutId);
   if (existing) {
     throw new Error('SUMIT_CHECKOUT_ID_CONFLICT');
+  }
+  // Read and insert in the same mutation so competing tabs cannot both win.
+  const recent = await ctx.db
+    .query('sumitCheckoutIntents')
+    .withIndex('by_businessId_createdAt', (q: any) =>
+      q
+        .eq('businessId', business._id)
+        .gt('createdAt', now - SUMIT_CHECKOUT_TTL_MS)
+    )
+    .collect();
+  if (
+    recent.some(
+      (row: any) =>
+        row.expiresAt > now &&
+        (row.status === 'pending' || row.status === 'hosted_checkout_created')
+    )
+  ) {
+    throw new Error('SUMIT_CHECKOUT_PAYMENT_PENDING');
   }
   await ensureBusinessBillingAccount(ctx, {
     businessId: business._id,
@@ -299,26 +324,135 @@ async function recordIgnoredSumitPayment(
   );
 }
 
+// Only TEST is supported until production payment evidence is approved.
+// Never reclassify a different or unclassified SUMIT subscription on replay.
+function assertTestAccount(account: any) {
+  if (
+    (account?.provider === 'sumit' && account.providerEnvironment !== 'test') ||
+    account?.providerEnvironment === 'production'
+  ) {
+    throw new Error('SUMIT_ENVIRONMENT_MISMATCH');
+  }
+}
+
+
+type SumitRecordInput = {
+  checkoutId: string;
+  paymentId: string;
+  customerId: string;
+  validPayment: boolean;
+  amount: number;
+  currency: string;
+  occurredAt: number;
+  recurringId?: string | null;
+  providerProductId: string;
+  providerEnvironment: 'test' | 'production';
+  documentId?: string | null;
+  documentNumber?: string | null;
+  documentType?: string | null;
+  documentUrl?: string | null;
+  now?: number;
+};
+
 export async function applyVerifiedSUMITPaymentRecord(
   ctx: any,
-  args: {
+  args: SumitRecordInput & { providerEnvironment: 'test' }
+) {
+  if (args.providerEnvironment !== 'test' || args.checkoutId.startsWith('su_live_')) {
+    throw new Error('SUMIT_ENVIRONMENT_MISMATCH');
+  }
+  return persistSumitPayment(ctx, args);
+}
+
+// Unregistered: no client action, webhook or scheduler can invoke this path.
+// Only a trusted server transport may supply normalized provider evidence.
+export async function stageProductionSumitPayment(
+  ctx: any,
+  input: {
+    env: Record<string, string | undefined>;
     checkoutId: string;
-    paymentId: string;
-    customerId: string;
-    validPayment: boolean;
-    amount: number;
-    currency: string;
-    occurredAt: number;
-    recurringId?: string | null;
-    providerProductId: string;
-    providerEnvironment: 'test';
-    documentId?: string | null;
-    documentNumber?: string | null;
-    documentType?: string | null;
-    documentUrl?: string | null;
-    now?: number;
+    payment: NormalizedSumitPayment;
+    recurringItems: NormalizedSumitRecurringItem[];
+    now: number;
   }
 ) {
+  const { env, payment, checkoutId, now } = input;
+  if (
+    !inspectSumitProductionReadiness(env).settlementGatePassed ||
+    !checkoutId.startsWith('su_live_')
+  ) {
+    throw new Error('SUMIT_PRODUCTION_NOT_ENABLED');
+  }
+  const intent = await getCheckoutIntent(ctx, checkoutId);
+  if (
+    !intent ||
+    !isBusinessPlan(intent.plan) ||
+    !isBillingPeriod(intent.billingPeriod) ||
+    !isLogicalSubscriptionProductId(intent.logicalProductId) ||
+    intent.logicalProductId !== `${intent.plan}_${intent.billingPeriod}` ||
+    intent.currency !== 'ILS' ||
+    intent.amount !== getCanonicalSubscriptionPrice(intent.plan, intent.billingPeriod).amount
+  ) {
+    throw new Error('SUMIT_INVALID_PRODUCTION_INTENT');
+  }
+  const business = await ctx.db.get(intent.businessId);
+  if (
+    !business?.isActive ||
+    business.ownerUserId !== intent.ownerUserId ||
+    isBusinessPermanentDeletionInProgress(business)
+  ) throw new Error('SUMIT_OWNER_MISMATCH');
+  const account = await getBillingAccountForBusiness(ctx, intent.businessId);
+  const renewal = intent.status === 'verified';
+  if (
+    (account?.providerEnvironment != null && account.providerEnvironment !== 'production') ||
+    (account?.provider === 'sumit' && account.providerEnvironment !== 'production') ||
+    (renewal && (!intent.sumitCustomerId || !intent.sumitRecurringId ||
+      account?.provider !== 'sumit' ||
+      account.providerSubscriptionIdentifier !== intent.sumitRecurringId ||
+      account.plan !== intent.plan || account.billingPeriod !== intent.billingPeriod)) ||
+    (!renewal && (intent.status !== 'hosted_checkout_created' ||
+      account?.hasProviderEvidence || payment.occurredAt > intent.expiresAt))
+  ) throw new Error('SUMIT_ENVIRONMENT_MISMATCH');
+  const product = configuredProduct(resolveSumitConfig(env), intent.logicalProductId);
+  if (
+    !product || !payment.validPayment || !payment.paymentId?.trim() ||
+    !payment.customerId?.trim() || payment.recurringIds.length !== 1 ||
+    payment.amount !== intent.amount || !Number.isSafeInteger(payment.occurredAt) ||
+    payment.occurredAt < intent.createdAt || payment.occurredAt > now ||
+    (!renewal && payment.externalIdentifier !== checkoutId) ||
+    (payment.externalIdentifier && payment.externalIdentifier !== checkoutId)
+  ) throw new Error('SUMIT_INVALID_PRODUCTION_PAYMENT');
+  const verified = verifySumitPaymentEvidence({
+    payment,
+    intent,
+    expectedProductId: product.productId,
+    recurringItems: input.recurringItems,
+  });
+  if (!verified.ok) throw new Error(verified.code);
+  const existing = await findProviderEvent(ctx, sumitPaymentEventId(payment.paymentId, true));
+  if (existing) {
+    if (existing.businessId !== intent.businessId || existing.checkoutId !== checkoutId ||
+        existing.sumitCustomerId !== payment.customerId ||
+        existing.sumitRecurringId !== verified.evidence.recurringId ||
+        existing.amount !== payment.amount || existing.status !== 'processed') {
+      throw new Error('SUMIT_PAYMENT_CONFLICT');
+    }
+    return { ok: true, duplicate: true, eventId: existing.externalEventId };
+  }
+  if (renewal && (!account?.currentPeriodEndAt ||
+      payment.occurredAt < account.currentPeriodEndAt)) {
+    throw new Error('SUMIT_PERIOD_ALREADY_PAID');
+  }
+  return persistSumitPayment(ctx, {
+    checkoutId, now, providerEnvironment: 'production',
+    paymentId: payment.paymentId, customerId: payment.customerId,
+    validPayment: true, amount: payment.amount, currency: payment.currency,
+    occurredAt: payment.occurredAt, recurringId: verified.evidence.recurringId,
+    providerProductId: product.productId, documentId: payment.documentId,
+  });
+}
+
+async function persistSumitPayment(ctx: any, args: SumitRecordInput) {
   const now = args.now ?? Date.now();
   const externalEventId = sumitPaymentEventId(
     args.paymentId,
@@ -326,6 +460,43 @@ export async function applyVerifiedSUMITPaymentRecord(
   );
   const existing = await findProviderEvent(ctx, externalEventId);
   if (existing) {
+    assertTestAccount(
+      await getBillingAccountForBusiness(ctx, existing.businessId)
+    );
+    // Only complete missing receipt fields. Never replay the subscription event.
+    if (
+      args.validPayment &&
+      args.documentId &&
+      existing.eventType === 'payment_succeeded' &&
+      existing.status === 'processed' &&
+      existing.checkoutId === args.checkoutId &&
+      existing.sumitPaymentId === args.paymentId &&
+      existing.sumitCustomerId === args.customerId &&
+      existing.amount === args.amount &&
+      existing.currency === args.currency &&
+      (!existing.sumitDocumentId || existing.sumitDocumentId === args.documentId) &&
+      (!existing.documentNumber || !args.documentNumber ||
+        existing.documentNumber === args.documentNumber)
+    ) {
+      const original = await getCheckoutIntent(ctx, args.checkoutId);
+      if (
+        original?.businessId === existing.businessId &&
+        original?.sumitPaymentId === args.paymentId &&
+        (!original.sumitDocumentId || original.sumitDocumentId === args.documentId)
+      ) {
+        const patch: Record<string, string> = {};
+        if (!existing.sumitDocumentId) patch.sumitDocumentId = args.documentId;
+        if (!existing.documentNumber && args.documentNumber)
+          patch.documentNumber = args.documentNumber;
+        if (!existing.documentType && args.documentType)
+          patch.documentType = args.documentType;
+        const url = httpsOrUndefined(args.documentUrl);
+        if (!existing.documentUrl && url) patch.documentUrl = url;
+        if (Object.keys(patch).length) await ctx.db.patch(existing._id, patch);
+        if (!original.sumitDocumentId)
+          await ctx.db.patch(original._id, { sumitDocumentId: args.documentId });
+      }
+    }
     return { ok: true, duplicate: true, eventId: externalEventId };
   }
   const intent = await getCheckoutIntent(ctx, args.checkoutId);
@@ -352,6 +523,9 @@ export async function applyVerifiedSUMITPaymentRecord(
     };
   }
 
+  if (args.providerEnvironment === 'test') {
+    assertTestAccount(await getBillingAccountForBusiness(ctx, intent.businessId));
+  }
   await ensureBusinessBillingAccount(ctx, {
     businessId: intent.businessId,
     ownerUserId: intent.ownerUserId,
@@ -503,6 +677,7 @@ export async function applySUMITCancellationRecord(
     ctx,
     args.businessId
   );
+  assertTestAccount(billingAccount);
   const plan = asPlan(billingAccount?.plan);
   const billingPeriod = asPeriod(billingAccount?.billingPeriod);
   const recurringId =
@@ -596,6 +771,8 @@ export async function applyVerifiedSUMITRefundRecord(
   }
 ) {
   const now = args.now ?? Date.now();
+  const account = await getBillingAccountForBusiness(ctx, args.businessId);
+  assertTestAccount(account);
   const payments = await ctx.db
     .query('sumitProviderEvents')
     .withIndex('by_sumitPaymentId', (q: any) =>
@@ -630,7 +807,6 @@ export async function applyVerifiedSUMITRefundRecord(
       eventId: verification.externalEventId,
     };
   }
-  const account = await getBillingAccountForBusiness(ctx, args.businessId);
   const plan = asPlan(account?.plan);
   const billingPeriod = asPeriod(account?.billingPeriod);
   const recurringId =
@@ -857,6 +1033,7 @@ async function buildSUMITSubscriptionContext(
   businessId: Id<'businesses'>
 ) {
   const account = await getBillingAccountForBusiness(ctx, businessId);
+  assertTestAccount(account);
   const plan = asPlan(account?.plan);
   const billingPeriod = asPeriod(account?.billingPeriod);
   const intent = await resolveSUMITSubscriptionCheckout(ctx, {
@@ -901,6 +1078,18 @@ export const getAuthenticatedAdminUser = internalQuery({
       return null;
     }
     return { userId: user._id };
+  },
+});
+
+// Read-only and fully redacted; intentionally not available to merchant staff.
+export const getSUMITProductionReadiness = query({
+  args: {},
+  handler: async (ctx) => {
+    const user = await requireCurrentUser(ctx);
+    if (user.isAdmin !== true) {
+      throw new Error('ADMIN_REQUIRED');
+    }
+    return inspectSumitProductionReadiness(process.env);
   },
 });
 
@@ -970,7 +1159,7 @@ export async function verifyAndApplyPayment(
     documentTransport?: SumitTransport;
   }
 ) {
-  if (!args.config.liveApiEnabled) {
+  if (!args.config.liveApiEnabled || args.config.environment !== 'test') {
     return {
       ok: false as const,
       code: sumitConfigErrorCode(args.config),
@@ -1022,7 +1211,7 @@ export async function verifyAndApplyPayment(
       occurredAt: verified.evidence.occurredAt,
       recurringId: verified.evidence.recurringId,
       providerProductId: verified.evidence.providerProductId,
-      providerEnvironment: 'test',
+      providerEnvironment: args.config.environment,
       documentId: document?.documentId ?? verified.evidence.documentId,
       documentNumber: document?.documentNumber ?? null,
       documentType: document?.documentType ?? null,
@@ -1142,6 +1331,9 @@ export const getPendingSUMITCheckoutForRecovery = internalQuery({
     ) {
       return null;
     }
+    assertTestAccount(
+      await getBillingAccountForBusiness(ctx, intent.businessId)
+    );
     return toSUMITCheckoutContext(intent);
   },
 });
@@ -1441,12 +1633,17 @@ export async function reconcileSUMITBillingServer(
       ? await fetchSumitRecurringItems({ config, customerId })
       : [];
     const applied = [];
+    // Bound extra provider reads to one per reconciliation.
+    const latestValid = candidates.filter((p) => p.validPayment).at(-1);
+    const receipt = latestValid
+      ? await completeSumitReceiptFromDetail({ config, payment: latestValid })
+      : null;
     for (const payment of candidates) {
       applied.push(
         await verifyAndApplyPayment(ctx, {
           config,
           context: checkout,
-          payment,
+          payment: receipt && payment === latestValid ? receipt.payment : payment,
           recurringItems,
         })
       );
@@ -1463,6 +1660,7 @@ export async function reconcileSUMITBillingServer(
     return {
       ok: true as const,
       applied,
+      receiptLookup: receipt?.result ?? null,
       discrepancies: comparison.discrepancies,
       observations: comparison.observations,
       latestPayment: latest
@@ -1589,8 +1787,9 @@ export const reconcileSUMITBillingSweepInternal = internalAction({
           { businessId: candidate.businessId }
         );
         const result = await reconcileSUMITBillingServer(ctx, { context });
-        ok = result.ok === true;
-        code = ok ? null : String(result.code ?? 'SUMIT_RECONCILIATION_FAILED');
+        const outcome = classifySumitSweepResult(result);
+        ok = outcome.ok;
+        code = outcome.code;
         results.push({
           businessId: candidate.businessId,
           ok,

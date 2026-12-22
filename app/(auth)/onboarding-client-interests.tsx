@@ -36,7 +36,7 @@ type BenefitTypeId =
 
 const TEXT = {
   title: 'מה מעניין אותך?',
-  description: 'בחרו מה שמתאים',
+  description: 'אפשר להמשיך גם בלי לבחור',
   interestSectionTitle: 'עסקים',
   interestHelper: 'עד 3',
   benefitSectionTitle: 'הטבות',
@@ -78,24 +78,19 @@ export default function OnboardingInterestsScreen() {
     []
   );
   const [selectedBenefits, setSelectedBenefits] = useState<BenefitTypeId[]>([]);
-  const { completeStep, trackChoice, trackContinue } = useOnboardingTracking({
+  const { completeStep, trackContinue } = useOnboardingTracking({
     screen: 'onboarding_client_interests',
     role: 'client',
   });
 
-  const canContinue =
-    selectedInterests.length > 0 && selectedBenefits.length > 0;
-
   const toggleType = (id: BusinessTypeId) => {
     setSelectedInterests((prev) => {
       if (prev.includes(id)) {
-        trackChoice('interest', id, { selected: false });
         return prev.filter((item) => item !== id);
       }
       if (prev.length >= 3) {
         return prev;
       }
-      trackChoice('interest', id, { selected: true });
       return [...prev, id];
     });
   };
@@ -103,28 +98,18 @@ export default function OnboardingInterestsScreen() {
   const toggleBenefit = (id: BenefitTypeId) => {
     setSelectedBenefits((prev) => {
       if (prev.includes(id)) {
-        trackChoice('benefit_preference', id, { selected: false });
         return prev.filter((item) => item !== id);
       }
       if (prev.length >= 2) {
         return prev;
       }
-      trackChoice('benefit_preference', id, { selected: true });
       return [...prev, id];
     });
   };
 
   const handleContinue = () => {
-    if (!canContinue) {
-      return;
-    }
     trackContinue();
-    completeStep({
-      interests_count: selectedInterests.length,
-      interests_values: selectedInterests,
-      benefit_preferences_count: selectedBenefits.length,
-      benefit_preferences_values: selectedBenefits,
-    });
+    completeStep();
     safePush('/(auth)/onboarding-client-return-motivation');
   };
 
@@ -210,11 +195,7 @@ export default function OnboardingInterestsScreen() {
         </ScrollView>
 
         <View style={styles.footer}>
-          <ContinueButton
-            onPress={handleContinue}
-            disabled={!canContinue}
-            label={TEXT.continue}
-          />
+          <ContinueButton onPress={handleContinue} label={TEXT.continue} />
         </View>
       </View>
     </SafeAreaView>

@@ -1,13 +1,12 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { getFunctionName } from 'convex/server';
 
 import {
-  claimQueuedPush,
   deliverQueuedPush,
   disablePushToken,
-  expireQueuedPushClaim,
-  finishQueuedPush,
   recoverPendingPushOutbox,
   registerPushToken,
+  retireQueuedNativePush,
   sendPushNotificationToUser,
 } from '../pushNotifications';
 
@@ -148,23 +147,15 @@ function buildPushToken(overrides = {}) {
 }
 
 describe('push token registration', () => {
-  test('registers the authenticated user token without client-side delivery side effects', async () => {
+  test('rejects new native destinations without modifying any token', async () => {
     const ctx = createMockCtx();
-
-    const result = await registerPushToken._handler(ctx, {
-      token: '  ExponentPushToken[new-token]  ',
-      platform: 'android',
-    });
-
-    expect(result.ok).toBeTrue();
-    expect(ctx.rows('pushTokens')).toHaveLength(1);
-    expect(ctx.rows('pushTokens')[0]).toMatchObject({
-      userId: USER_ID,
-      token: 'ExponentPushToken[new-token]',
-      platform: 'android',
-      isActive: true,
-    });
-    expect(ctx.rows('pushDeliveryLog')).toHaveLength(0);
+    await expect(
+      registerPushToken._handler(ctx, {
+        token: 'ExponentPushToken[new-token]',
+        platform: 'android',
+      })
+    ).rejects.toThrow('NATIVE_PUSH_RETIRED');
+    expect(ctx.rows('pushTokens')).toHaveLength(0);
   });
 
   test('disables only the authenticated user token', async () => {
@@ -230,34 +221,6 @@ describe('transactional push outbox', () => {
     expect(ctx.rows('pushDeliveryLog')).toHaveLength(0);
   });
 
-  test('a claimed message cannot be claimed or sent twice', async () => {
-    const ctx = createMockCtx({ pushTokens: [buildPushToken()] });
-    await sendPushNotificationToUser(ctx, {
-      businessId: BUSINESS_ID,
-      toUserId: USER_ID,
-      title: 'Campaign',
-      body: 'Hello',
-    });
-    const outboxId = ctx.rows('pushDeliveryOutbox')[0]._id;
-    const first = await claimQueuedPush._handler(ctx, { outboxId });
-    expect(first.tokens).toHaveLength(1);
-    expect(await claimQueuedPush._handler(ctx, { outboxId })).toBeNull();
-    const written = await finishQueuedPush._handler(ctx, {
-      outboxId,
-      status: 'sent',
-      deliveries: [
-        {
-          pushTokenId: 'push_token_1',
-          token: 'ExponentPushToken[test-token]',
-          status: 'sent',
-        },
-      ],
-    });
-    expect(written).toBeTrue();
-    expect(await claimQueuedPush._handler(ctx, { outboxId })).toBeNull();
-    expect(ctx.rows('pushDeliveryLog')).toHaveLength(1);
-  });
-
   test('separate recurring runs deliver distinct intents while a replay is deduplicated', async () => {
     const ctx = createMockCtx({ pushTokens: [buildPushToken()] });
     const args = {
@@ -293,93 +256,25 @@ describe('transactional push outbox', () => {
     ).toBe(true);
     expect(ctx.rows('pushDeliveryOutbox')).toHaveLength(2);
   });
-
-  test('stale claimed delivery is terminal unknown, never re-queued', async () => {
-    const ctx = createMockCtx({ pushTokens: [buildPushToken()] });
-    await sendPushNotificationToUser(ctx, {
-      businessId: BUSINESS_ID,
-      toUserId: USER_ID,
-      title: 'Reward',
-      body: 'Hello',
-    });
-    const job = ctx.rows('pushDeliveryOutbox')[0];
-    await claimQueuedPush._handler(ctx, { outboxId: job._id });
-    await ctx.db.patch(job._id, { claimedAt: Date.now() - 16 * 60 * 1000 });
-    expect(
-      await expireQueuedPushClaim._handler(ctx, {
-        outboxId: job._id,
-      })
-    ).toBeTrue();
-    expect(ctx.rows('pushDeliveryOutbox')[0].status).toBe('unknown');
-    expect(
-      await claimQueuedPush._handler(ctx, { outboxId: job._id })
-    ).toBeNull();
-  });
-
-  test('no active token produces an outbox record, not an HTTP call', async () => {
-    const ctx = createMockCtx({
-      pushTokens: [buildPushToken({ isActive: false })],
-    });
-    await sendPushNotificationToUser(ctx, {
-      businessId: BUSINESS_ID,
-      toUserId: USER_ID,
-      title: 'Reward',
-      body: 'Hello',
-    });
-    const job = ctx.rows('pushDeliveryOutbox')[0];
-    const claim = await claimQueuedPush._handler(ctx, { outboxId: job._id });
-    expect(claim.tokens).toHaveLength(0);
-    await finishQueuedPush._handler(ctx, {
-      outboxId: job._id,
-      status: 'skipped',
-      deliveries: [],
-    });
-    expect(ctx.rows('pushDeliveryLog')[0].status).toBe('skipped_no_push_token');
-  });
 });
-
-for (const mode of ['transport', 'malformed', 'short_tickets']) {
-  test(
-    'ambiguous ' +
-      mode +
-      ' outcome remains unknown and retry never sends again',
-    async () => {
-      const ctx = createMockCtx({ pushTokens: [buildPushToken()] });
-      await sendPushNotificationToUser(ctx, {
-        businessId: BUSINESS_ID,
-        toUserId: USER_ID,
-        title: 'Alert',
-        body: 'Hello',
-      });
-      const outboxId = ctx.rows('pushDeliveryOutbox')[0]._id;
-      ctx.runMutation = async (_ref, args) =>
-        args.status
-          ? finishQueuedPush._handler(ctx, args)
-          : claimQueuedPush._handler(ctx, args);
-      let calls = 0;
-      globalThis.fetch = async () => {
-        calls++;
-        if (mode === 'transport') throw Error('lost response');
-        if (mode === 'malformed')
-          return new Response('not-json', { status: 200 });
-        return new Response(JSON.stringify({ data: [] }), { status: 200 });
-      };
-      expect(await deliverQueuedPush._handler(ctx, { outboxId })).toEqual({
-        status: 'unknown',
-      });
-      expect(ctx.rows('pushDeliveryOutbox')[0].status).toBe('unknown');
-      expect(await deliverQueuedPush._handler(ctx, { outboxId })).toEqual({
-        status: 'already_claimed_or_finished',
-      });
-      expect(calls).toBe(1);
-    }
-  );
-}
 
 test('outbox recovery schedules pending browser work but never retries stale claimed work', async () => {
   const now = Date.now();
   const ctx = createMockCtx({
     pushDeliveryOutbox: [
+      {
+        _id: 'old_unsent_native',
+        status: 'pending',
+        toUserId: USER_ID,
+        createdAt: now,
+      },
+      {
+        _id: 'old_inflight_native',
+        status: 'sending',
+        toUserId: USER_ID,
+        claimedAt: now - 16 * 60 * 1000,
+        createdAt: now,
+      },
       {
         _id: 'web_pending',
         status: 'sent',
@@ -422,6 +317,8 @@ test('outbox recovery schedules pending browser work but never retries stale cla
   try {
     delete process.env.WEB_PUSH_VAPID_PRIVATE_KEY;
     const paused = await recoverPendingPushOutbox._handler(ctx, {});
+    expect(paused.nativeRetired).toBe(1);
+    expect(paused.unknown).toBe(1);
     expect(paused.webScheduled).toBe(0);
     expect(paused.webUnknown).toBe(1);
     expect(scheduled).toEqual([]);
@@ -442,23 +339,67 @@ test('outbox recovery schedules pending browser work but never retries stale cla
   ).toBe('unknown');
 });
 
-test('a queued marketing push is skipped after the user withdraws consent', async () => {
+test('already scheduled native tasks do not send or interfere with browser work', async () => {
   const ctx = createMockCtx({
+    pushDeliveryOutbox: [
+      { _id: 'legacy', status: 'pending', webDeliveryStatus: 'pending' },
+    ],
     pushTokens: [buildPushToken()],
-    users: [{ _id: USER_ID, isActive: true, marketingOptIn: true }],
   });
-  await sendPushNotificationToUser(ctx, {
-    businessId: BUSINESS_ID,
-    campaignId: 'campaign_1',
-    toUserId: USER_ID,
-    title: 'Campaign',
-    body: 'Hello',
-  });
-  const outboxId = ctx.rows('pushDeliveryOutbox')[0]._id;
-  await ctx.db.patch(USER_ID, { marketingOptIn: false });
-  expect(await claimQueuedPush._handler(ctx, { outboxId })).toBeNull();
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    throw new Error('unexpected network');
+  };
+  ctx.runMutation = (_ref, args) => retireQueuedNativePush._handler(ctx, args);
+  for (let i = 0; i < 2; i++)
+    expect(
+      await deliverQueuedPush._handler(ctx, { outboxId: 'legacy' })
+    ).toEqual({
+      status: 'native_transport_retired',
+    });
+  expect(calls).toBe(0);
+  expect(ctx.rows('pushTokens')[0].isActive).toBe(true);
   expect(ctx.rows('pushDeliveryOutbox')[0]).toMatchObject({
     status: 'skipped',
-    outcome: 'marketing_consent_unavailable',
+    outcome: 'native_transport_retired',
+    webDeliveryStatus: 'pending',
   });
+});
+
+test('an opted-in campaign schedules only guarded Web Push, once', async () => {
+  const ctx = createMockCtx({ pushTokens: [buildPushToken()] });
+  const calls = [];
+  ctx.scheduler = {
+    runAfter: async (_delay, ref, args) =>
+      calls.push([getFunctionName(ref), args]),
+  };
+  const env = { STAMPAIX_ENV: 'preview', WEB_PUSH_ENABLED: 'true' };
+  const previous = Object.fromEntries(
+    Object.keys(env).map((key) => [key, process.env[key]])
+  );
+  Object.assign(process.env, env);
+  try {
+    const send = () =>
+      sendPushNotificationToUser(ctx, {
+        businessId: BUSINESS_ID,
+        campaignId: 'campaign_1',
+        toUserId: USER_ID,
+        title: 'Campaign',
+        body: 'Hello',
+      });
+    await send();
+    await send();
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+  const outbox = ctx.rows('pushDeliveryOutbox')[0];
+  expect(outbox.status).toBe('skipped');
+  expect(outbox.webDeliveryStatus).toBe('pending');
+  expect(calls).toEqual([
+    ['webPushDelivery:send', { userId: USER_ID, outboxId: outbox._id }],
+  ]);
 });
